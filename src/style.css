@@ -414,6 +414,8 @@ input::placeholder{color:rgba(36,22,58,.35)}
   .friends,.room,.podium{--gap:10px}
   .friends .card,.room .card,.podium .card{padding:18px 16px 16px}
   .room .card{gap:10px}
+  .qr div{width:104px;height:104px}
+  .rest table{font-size:12px}.rest thead th{padding:0 2px;font-size:8px;letter-spacing:0}.rest tbody td,.rest tbody th{padding:6px 3px}.rest tbody .n{padding-left:10px;font-size:14px}.rest tbody .who b{max-width:8ch}.rest .gap,#ui .rest .dino{display:none}
   .seats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
   .seats li{flex-direction:row;gap:6px;padding:16px 6px 9px}
   .seats .art{width:46px;height:36px;flex:none}
@@ -497,7 +499,7 @@ input::placeholder{color:rgba(36,22,58,.35)}
   .podium .card{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-areas:"head head" "steps rest" "steps foot";align-content:center;gap:6px 18px;width:min(720px,100%);padding:10px 18px}
   .podium header{grid-area:head;flex-direction:row;justify-content:center;align-items:baseline;gap:14px}.steps{grid-area:steps;align-self:center}.rest{grid-area:rest}.podium footer{grid-area:foot;gap:6px}
   .podium .rest[hidden]~footer{grid-area:2/2/4/3;justify-content:center}
-  .rest table{font-size:12px;border-spacing:0 2px}.rest caption{display:none}.rest tbody td,.rest tbody th{padding:2px 5px}.rest .gap,.rest .top,#ui .rest .dino{display:none}
+  .rest table{font-size:12px;border-spacing:0 2px}.rest caption{display:none}.rest thead th{padding:0 2px;font-size:8px;letter-spacing:0}.rest tbody td,.rest tbody th{padding:2px 3px}.rest tbody .n{padding-left:10px;font-size:13px}.rest tbody .who b{max-width:8ch}.rest .gap,#ui .rest .dino{display:none}
   .qr div{width:84px;height:84px}.qr figcaption{font-size:10px}.room header{gap:2px 14px}
   .podium footer .ghost,.podium footer .btn{min-height:36px}
   .podium .waiting{font-size:12px}

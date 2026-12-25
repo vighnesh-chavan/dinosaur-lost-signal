@@ -91,3 +91,10 @@ SEAT_COLOURS (exported from src/species.js): six colours, one per seat, used for
 a course strip with everyone's dot; place in big type. Menu button in a race asks before leaving (the race goes on).
 input: `take()` also gives `dash` (either Shift, or E) and `attack` (F). Typing in a text field must never reach the game, the menu keys or mute.
 audio.play new names: `attack` ({ dino }: six different sounds), `struck`, `landed`, `dashready`, `dash` ({ dino }: six different sounds), `dashend`, `downed`, `back`, `finish`, `count`, `go`, `cheer`.
+
+## Added later
+- `RACE.finish` is `LOOP_LEN` (4200 m): a race is one full loop through time, and the last rift is the line. Solo is endless.
+- Solo has the tail boost too: `G.tail = { meter, dash, surge }`. While it lasts the runner smashes through hazards (event `smash`).
+- Score card: `net.card([eggs, boosts, hits landed, hits taken, knockouts, top km/h])`; the server passes it on as `card` in `finished` and `over`.
+- `GET /address` tells a page opened on localhost this computer's network address, for the invite link and QR code.
+- `src/lens.js`: contact shadows, sun rays and the wet road, at half size. Slow machines lose the lens first, then grass, then resolution. Phones never load it.
