@@ -1,20 +1,24 @@
 // Pip's movement, collisions, scoring and the demo autopilot. Pure and deterministic.
 import { LANE_W, KINDS, JUMP_V, GRAVITY, makeCourse, speedAt, slabHeight } from './course.js';
 import { ERA_LEN, eraAt } from './timeline.js';
+import { RACE, newRace, charge, stagger, knockout, raceStep, raceSpeed, crossLine } from './race.js';
 
 export const DT = 1 / 120, LIVES = 3, MAX_LIVES = 5;
 const LANE_TIME = .18, DUCK_TIME = .65, BUFFER = .12, COYOTE = .08, FAST_FALL = 18;
 const HALF_W = .4, HALF_D = .3, STAND = 1.6, CROUCH = .95;
 const STEP_UP = .45, SUPPORT = LANE_W / 2, AHEAD = 240, BEHIND = 40;
 
-export function newGame(seed) {
-  const course = makeCourse(seed);
+/** race: true for the shared-course rules in race.js (G.race); without it, solo */
+export function newGame(seed, { race = false } = {}) {
+  const course = makeCourse(seed, race ? { pace: RACE.top, race: true, end: RACE.finish - 25 } : undefined);
   course.extend(AHEAD);
-  return {
+  const G = {
     dist: 0, speed: speedAt(0), x: 0, y: 0, vy: 0, lane: 0, grounded: true, duck: 0, coyote: 0, alive: true, crash: null, lives: LIVES,
     score: 0, eggs: 0, combo: 0, mult: 1, t: 0, power: { magnet: 0, shield: 0, boost: 0 }, bump: 0, course, events: [],
     era: eraAt(0), fromX: 0, moved: 1, buffer: 0, diving: false, bumpMemory: 0, grace: 0,
   };
+  if (race) G.race = newRace();
+  return G;
 }
 
 const down = (t, dt) => (t > dt ? t - dt : 0);
@@ -25,6 +29,7 @@ function hurt(G, kind, it) {
   G.combo = 0;
   if (G.power.shield > 0) { G.power.shield = 0; G.grace = 1.2; emit(G, 'shieldbreak', { kind }); return; }
   G.lives--;
+  if (G.race) { if (it) it.taken = true; if (G.lives <= 0) { knockout(G, kind, LIVES); return; } stagger(G); }
   if (G.lives > 0) {                               // smash through whatever it was and carry on
     G.grace = 2; G.bump = .4; if (it) it.taken = true;
     emit(G, 'lifelost', { kind, left: G.lives }); return;
@@ -77,6 +82,7 @@ function move(G, dt) {
       if (off < KINDS.slab.w / 2 + HALF_W && Math.sign(G.lane * LANE_W - G.x) === Math.sign(toward)) {
         G.lane = it.lane - Math.sign(toward); G.fromX = G.x; G.moved = 0; G.bump = .4;
         emit(G, 'bump', { item: it });
+        if (G.race) stagger(G, .5);
         if (G.bumpMemory > 0) hurt(G, 'slab');
         G.bumpMemory = G.grace > 0 ? 0 : 5; G.combo = 0;
       }
@@ -109,6 +115,7 @@ function take(G, it) {
   it.taken = true;
   if (it.kind === 'egg') {
     G.eggs++; G.combo++; G.score += 10 * G.mult;
+    if (G.race) charge(G, 'egg');
     emit(G, 'egg', { item: it });
     return;
   }
@@ -118,6 +125,7 @@ function take(G, it) {
     emit(G, 'power', { kind: 'life', full });
     return;
   }
+  if (it.kind === 'dash') { charge(G, 'dash'); emit(G, 'power', { kind: 'dash' }); return; }
   G.power[it.kind] = { magnet: 8, shield: 1, boost: 10 }[it.kind];
   G.mult = G.power.boost > 0 ? 2 : 1;
   emit(G, 'power', { kind: it.kind });
@@ -151,8 +159,9 @@ export function step(G, input, dt) {
   G.mult = G.power.boost > 0 ? 2 : 1;
 
   const before = G.score;
+  if (G.race && !raceStep(G, input, dt)) { G.buffer = 0; move(G, dt); return; }
   controls(G, input);
-  G.speed = speedAt(G.dist);
+  G.speed = G.race ? raceSpeed(G, speedAt(G.dist), dt) : speedAt(G.dist);
   const from = G.dist;
   G.dist += G.speed * dt;
   keepTime(G, from);
@@ -161,6 +170,7 @@ export function step(G, input, dt) {
   G.course.prune(G.dist - BEHIND);
   move(G, dt);
   if (G.alive) collide(G);
+  if (G.race) { crossLine(G); return; }
   const reached = Math.floor(G.score / 500);
   if (reached > Math.floor(before / 500)) emit(G, 'milestone', { score: reached * 500 });
 }
@@ -168,7 +178,8 @@ export function step(G, input, dt) {
 /** Plays well from what is visible in G. Does not change G. */
 export function autopilot(G) {
   const input = { left: false, right: false, jump: false, duck: false, duckHeld: false };
-  const v = G.speed, horizon = v * 2.4;
+  if (G.race) input.dash = G.race.meter >= 1;
+  const v = Math.max(G.speed, 8), horizon = v * 2.4;
   const ahead = G.course.items.filter(it => !it.taken && it.s + it.len > G.dist - 2 && it.s - G.dist < horizon);
   const inLane = (it, lane) => KINDS[it.kind].wide || it.lane === lane;
   const reach = it => KINDS[it.kind].d / 2 + HALF_D;
