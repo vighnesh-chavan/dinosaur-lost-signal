@@ -1,0 +1,251 @@
+// Lost Signal: ties the simulation, world, characters, interface and sound together.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import creatureBytes from '../assets/creatures.glb';
+import propBytes from '../assets/props.glb';
+import sceneryBytes from '../assets/scenery.glb';
+import outfitBytes from '../assets/outfits.glb';
+import dinoBytes from '../assets/era-dino.glb';
+import ancientBytes from '../assets/era-ancient.glb';
+import medievalBytes from '../assets/era-medieval.glb';
+import modernBytes from '../assets/era-modern.glb';
+import futureBytes from '../assets/era-future.glb';
+import dunesBytes from '../assets/era-dunes.glb';
+import dino from './eras/dino.js';
+import ancient from './eras/ancient.js';
+import medieval from './eras/medieval.js';
+import frontier from './eras/frontier.js';
+import modern from './eras/modern.js';
+import future from './eras/future.js';
+import dunes from './eras/dunes.js';
+import { LANE_W, KINDS } from './course.js';
+import { DT, newGame, step, autopilot } from './physics.js';
+import { bend, makeWorld, makeSolid } from './world.js';
+import { ERA_LEN, eraAt } from './timeline.js';
+import { makeRift, makeStrike } from './moments.js';
+import { SKINS, makePip, makePtero } from './pip.js';
+import { makeParticles, makeAuras, makePicture } from './fx.js';
+import { makeUI } from './ui.js';
+import { makeInput } from './input.js';
+import { makeAudio } from './audio.js';
+
+const query = new URLSearchParams(location.search), AUTO = query.has('auto');
+const LITE = matchMedia('(hover: none) and (pointer: coarse)').matches, CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const PTERO = 1.12, VIEW = 200, TAKE = new Set(Object.keys(KINDS).filter(k => KINDS[k].act === 'take'));
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+
+// ---------------------------------------------------------------- saves
+const KEY = 'lost-signal', save = { best: 0, bank: 0, owned: [SKINS[0].id], skin: SKINS[0].id };
+try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* private mode: play without saves */ }
+if (!SKINS.some(s => s.id === save.skin)) save.skin = SKINS[0].id;
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } };
+
+// ---------------------------------------------------------------- picture
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .1, 1500);
+const picture = makePicture(renderer, scene, camera, LITE), dust = makeParticles(scene);
+let ratio = Math.min(devicePixelRatio, 1.5);
+
+const parse = b => new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
+const nodesOf = g => Object.fromEntries(g.scene.children.map(c => [c.name, c])), meshOf = nodes => Object.fromEntries(Object.entries(nodes).map(([n, c]) => [n, c.isMesh ? c : c.getObjectByProperty('isMesh', true)]));
+const ERAS = [dino, ancient, medieval, frontier, modern, future, dunes], LAMP = { dino: [0, .1], ancient: [0, .45], medieval: [0, .8], frontier: [0, 0], modern: [.35, .9], future: [.3, .3], dunes: [0, .7] };
+// the menu's own controls and the loading bar come first, so something is on screen while the models unpack
+const audio = makeAudio(), ui = makeUI(new Proxy({}, { get: (_, k) => (...a) => on[k]?.(...a) })); ui.show('loading');
+const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+const progress = async k => { ui.loading?.(k); await new Promise(r => setTimeout(r)); await breathe(); };
+await progress(.02);
+const [creatures, props, scenery, outfits, ...land] = await Promise.all([creatureBytes, propBytes, sceneryBytes, outfitBytes, dinoBytes, ancientBytes, medievalBytes, modernBytes, futureBytes, dunesBytes].map(parse));
+await progress(.35);
+const propNodes = nodesOf(props), eraNodes = ERAS.map(d => (d.id === 'frontier' ? { ...propNodes, ...nodesOf(scenery) } : nodesOf(land[['dino', 'ancient', 'medieval', 'modern', 'future', 'dunes'].indexOf(d.id)])));
+
+const world = makeWorld(scene, renderer, ERAS.map((def, i) => ({ def, models: meshOf(eraNodes[i]) })), { lite: LITE });
+await progress(.55);
+const rift = makeRift(scene), strike = makeStrike(scene, LITE);
+const pip = makePip(creatures.scene, outfits.scene), hero = new THREE.Group(); pip.root.rotation.y = Math.PI; hero.add(pip.root); scene.add(hero);
+const auras = makeAuras(hero); pip.setSkin(save.skin);
+const lamp = new THREE.PointLight('#ffbe7a', 0, 22, 1.4); lamp.position.set(0, 3, -3.5); hero.add(lamp);
+
+// ---------------------------------------------------------------- course objects, recycled per kind
+const solid = makeSolid();
+const glow = bend(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .3, metalness: .25, emissive: '#ff9a1f', emissiveIntensity: .32 }));
+const ruby = bend(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .22, metalness: .1, emissive: '#ff1f45', emissiveIntensity: .45 }));
+function heartShape() {                        // a puffy heart, about .95 m across
+  const s = new THREE.Shape(); s.moveTo(0, -.46); s.bezierCurveTo(-.3, -.24, -.45, -.05, -.45, .14); s.bezierCurveTo(-.45, .33, -.32, .42, -.2, .42); s.bezierCurveTo(-.1, .42, -.03, .35, 0, .25);
+  s.bezierCurveTo(.03, .35, .1, .42, .2, .42); s.bezierCurveTo(.32, .42, .45, .33, .45, .14); s.bezierCurveTo(.45, -.05, .3, -.24, 0, -.46);
+  const g = new THREE.ExtrudeGeometry(s, { depth: .1, bevelEnabled: true, bevelThickness: .12, bevelSize: .1, bevelOffset: -.07, bevelSegments: 5, curveSegments: 10 }); g.translate(0, 0, -.05);
+  const n = g.attributes.position.count, c = new Float32Array(n * 3), lo = new THREE.Color('#d3123c'), hi = new THREE.Color('#ff7288'), at = new THREE.Color();
+  for (let i = 0; i < n; i++) at.copy(lo).lerp(hi, clamp(g.attributes.position.getY(i) + .5, 0, 1)).toArray(c, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
+}
+const models = { ...meshOf(propNodes), life: { geometry: heartShape(), material: ruby } }, spare = new Map(), live = new Map(), HAZARDS = Object.keys(KINDS).filter(k => !TAKE.has(k));
+function flyer(node) {                         // wings flap, rotors spin
+  const wings = ['L', 'R'].map(s => node.getObjectByName('wing' + s)), rotors = ['A', 'B', 'C', 'D'].map(s => node.getObjectByName('rotor' + s)).filter(Boolean), base = node.position.y;
+  return t => { const f = Math.sin(t * 10.5); if (wings[0]) wings[0].rotation.z = f * .55 + .1; if (wings[1]) wings[1].rotation.z = -f * .55 - .1; for (const r of rotors) r.rotation.y = t * 38; node.position.y = base - (wings[0] ? f * .07 : Math.sin(t * 3) * .05); };
+}
+function borrow(kind, era) {
+  const key = TAKE.has(kind) ? kind : era + kind, free = spare.get(key); if (free?.length) { const o = free.pop(); o.root.visible = true; return o; }
+  let o;
+  if (TAKE.has(kind)) { const m = new THREE.Mesh(models[kind].geometry, kind === 'life' ? ruby : glow); m.castShadow = true; o = { root: m }; }
+  else if (kind === 'ptero' && !eraNodes[era].ptero) { o = makePtero(creatures.scene); o.root.traverse(m => { if (m.isMesh) { m.castShadow = true; m.material.emissive?.set('#ff4a30'); m.material.emissiveIntensity = .3; } }); o.root.scale.setScalar(PTERO); }
+  else { const node = eraNodes[era][kind].clone(true), root = new THREE.Group(); node.position.set(0, 0, 0); root.add(node); root.traverse(m => { if (m.isMesh) { m.material = solid; m.castShadow = m.receiveShadow = true; } }); o = { root }; if (kind === 'ptero') { o.update = flyer(node); root.scale.setScalar(PTERO); } }
+  o.root.traverse(m => { m.frustumCulled = false; }); o.kind = kind; o.key = key; scene.add(o.root); return o;     // bending moves things outside their boxes
+}
+function giveBack(id) { const o = live.get(id); o.root.visible = false; (spare.get(o.key) ?? spare.set(o.key, []).get(o.key)).push(o); live.delete(id); }
+const clearCourse = () => { for (const id of [...live.keys()]) giveBack(id); };   // ids restart with every course
+const seen = new Set();
+function drawCourse(dist, x, y, t, now) {
+  seen.clear(); const from = now.start, to = now.start + ERA_LEN;                   // what lies past the rift stays unseen until Pip is through
+  for (const it of G.course.items) {
+    const z = dist - it.s; if (z > 9 + (it.len || 0) || z < -VIEW || it.taken || it.s < from || it.s >= to) continue;
+    seen.add(it.id); let o = live.get(it.id); if (!o) { o = borrow(it.kind, now.index); live.set(it.id, o); o.root.position.set(it.lane * LANE_W, it.y, z); }
+    const p = o.root.position; p.z = z;
+    if (TAKE.has(it.kind)) {
+      const pull = it.kind === 'egg' && G.power.magnet > 0 ? clamp((z + 12) / 10.8, 0, 1) ** 2 : 0;
+      p.x = lerp(it.lane * LANE_W, x, pull); p.y = lerp(it.y + Math.sin(t * 3 + it.s) * .08, y + .9, pull); o.root.rotation.y = t * 2.4 + it.s * .3;
+    } else { p.x = it.lane * LANE_W; p.y = it.y; if (o.update) o.update(t + it.id * .37); }
+  }
+  for (const id of live.keys()) if (!seen.has(id)) giveBack(id);
+}
+
+// ---------------------------------------------------------------- game state
+let G = newGame(1), mode = 'menu', modeT = 0, clock = 0, acc = 0, prev = { dist: 0, x: 0, y: 0 }, shake = 0, hit = 0, slow = 1, stride = 0, pose = { mode: 'idle', t: 0 }, blink = 0;
+const input = makeInput(canvas, act => {
+  if (act === 'mute') return on.mute();
+  if (act === 'pause') return mode === 'play' ? on.pause() : mode === 'pause' ? on.resume() : undefined;
+  if (act === 'confirm') { if (mode === 'menu') on.play(); else if (mode === 'pause') on.resume(); else if (mode === 'over' && modeT > .5) on.restart(); }
+});
+const on = {
+  play() { begin(); }, restart() { begin(); },
+  pause() { if (mode !== 'play') return; setMode('pause'); ui.show('pause'); audio.setMusic('off', 0); },
+  resume() { if (mode !== 'pause') return; input.clear(); setMode('play'); ui.show('play'); audio.unlock(); },
+  home() { clearCourse(); G = newGame(1); prev = { dist: 0, x: 0, y: 0 }; lastDist = 0; enterEra(eraAt(0), false); setMode('menu'); showMenu(); audio.play('click'); audio.setMusic('menu', .3); },
+  mute() { audio.unlock(); ui.muted(audio.toggle()); },
+  skin(id) {
+    const s = SKINS.find(k => k.id === id); audio.unlock();
+    if (!save.owned.includes(id)) { if (save.bank < s.cost) { ui.toast(`${s.cost - save.bank} more eggs to unlock ${s.name}`); return; } save.bank -= s.cost; save.owned.push(id); audio.play('power', 'boost'); } else audio.play('click');
+    save.skin = id; pip.setSkin(id); store(); showMenu();
+  },
+};
+const setMode = m => { mode = m; modeT = 0; };
+function showMenu() { ui.menu({ best: save.best, bank: save.bank, skins: SKINS, owned: save.owned, skin: save.skin }); ui.show('menu'); }
+function begin() {
+  const seed = +(query.get('seed') ?? (Math.random() * 1e9 | 0)); clearCourse(); G = newGame(seed); world.setSeed(seed); G.dist = START; prev = { dist: START, x: 0, y: 0 }; lastDist = START; enterEra(eraAt(START), false);
+  acc = 0; slow = 1; hit = 0; shake = 0; input.clear(); setMode('play'); ui.show('play'); audio.unlock(); audio.play('start');
+}
+function finish() {
+  const score = Math.floor(G.score), isBest = score > save.best; save.best = Math.max(save.best, score); save.bank += G.eggs; store();
+  setMode('over'); ui.over({ score, best: save.best, eggs: G.eggs, dist: Math.floor(G.dist), isBest, cause: G.crash, line: ERAS[eraNow.index].crash?.[G.crash], era: eraNow.id, eraName: ERAS[eraNow.index].name, year: yearAt(eraNow), loop: eraNow.loop }); ui.show('over'); audio.setMusic('menu', .15);
+}
+const START = +(query.get('from') ?? 0), white = new THREE.Color('#fff'), tint = new THREE.Color();
+const RIFT = { dino: ['#5dff8a', '#ff7a2a'], ancient: ['#ffc23a', '#19b7b0'], medieval: ['#6aa8ff', '#e0455a'], frontier: ['#ff9a4a', '#c23a6a'], modern: ['#ff4fc8', '#3a7bff'], future: ['#3af0ff', '#a04aff'], dunes: ['#ff8a2a', '#5a35c8'] };
+let eraNow = eraAt(0), riftT = 9;
+const yearAt = E => { const d = ERAS[E.index]; return Math.round(lerp(d.from, d.to, E.u)); };
+const yearText = y => (y <= -1e6 ? `${Math.round(-y / 1e6)} million BC` : y < 0 ? `${Math.round(-y).toLocaleString('en-US')} BC` : `${y >= 10000 ? Math.round(y).toLocaleString('en-US') : Math.round(y)}`);
+function enterEra(E, show) {
+  eraNow = E; const d = ERAS[E.index], next = ERAS[(E.index + 1) % ERAS.length]; clearCourse(); world.setEra(E.index); pip.setOutfit?.(d.id); audio.setEra?.(d.id);
+  rift.colours(...RIFT[next.id]);
+  if (show) { riftT = 0; shake = Math.max(shake, .5); audio.play('rift'); tint.set(d.sky[0].hor).lerp(white, .55); ui.eraCard?.(d.name, yearText(d.from)); }
+}
+function react(e) {
+  if (e.type === 'era') return;
+  audio.play(e.type, e);
+  if (e.type === 'jump') dust.dust(G.x, G.y, .2, 7, 1.2);
+  if (e.type === 'land') { dust.dust(G.x, G.y, 0, 13, 1.7); shake = Math.max(shake, .1); }
+  if (e.type === 'egg') dust.sparkle(G.x, G.y + 1, -.6, '#ffd34a', 9);
+  if (e.type === 'power') { dust.sparkle(G.x, G.y + 1, -.6, e.kind === 'life' ? '#ff5f7d' : '#5ff5dc', 26); if (riftT > 2.6 && strike.state.p < 0) ui.toast({ magnet: 'Egg magnet', shield: 'Shield up', boost: 'Double score', life: e.full ? 'Lives full: +250' : 'Extra life' }[e.kind] ?? 'Power up'); }
+  if (e.type === 'bump') { shake = .45; hit = .6; dust.dust(G.x, G.y + .6, -.4, 12, 1.6); }
+  if (e.type === 'shieldbreak') { shake = .5; ui.flash(); dust.sparkle(G.x, G.y + 1, -.5, '#5ff5dc', 40); }
+  if (e.type === 'lifelost') { shake = .8; hit = .9; dust.burst(G.x, G.y, -.5); ui.flash(); if (riftT > 2.6 && strike.state.p < 0) ui.toast(e.left === 1 ? 'Last life' : `${e.left} lives left`); }
+  if (e.type === 'milestone' && Math.floor(G.score / 500) % 2 === 0 && riftT > 3.5 && strike.state.p < -.2) ui.toast(`${e.score ?? Math.floor(G.score / 500) * 500} points`);
+  if (e.type === 'crash') { shake = 1; hit = 1; slow = .3; dust.burst(G.x, G.y, -.5); ui.flash(); }
+}
+
+// ---------------------------------------------------------------- loop
+const eye = new THREE.Vector3(2.6, 1.7, -4.6), aim = new THREE.Vector3(0, 1.1, 0), wantEye = new THREE.Vector3(), wantAim = new THREE.Vector3();
+let camY = 0;
+function simulate(dt) {
+  if (mode !== 'play' || !G.alive) return;
+  acc = Math.min(acc + dt, .1);
+  while (acc >= DT && G.alive) {
+    prev = { dist: G.dist, x: G.x, y: G.y }; step(G, AUTO ? autopilot(G) : input.take(), DT); acc -= DT;
+    for (const e of G.events) react(e); G.events.length = 0;
+  }
+  G.course.prune?.(G.dist - 40);
+}
+function frame(dt) {
+  clock += dt; modeT += dt;
+  const still = mode === 'pause'; if (still) dt = 0;
+  slow += (1 - slow) * ease(1.6, dt); const wasDist = lastDist; simulate(dt * (G.alive ? 1 : slow));
+  const k = G.alive && mode !== 'menu' ? acc / DT : 1, dist = lerp(prev.dist, G.dist, k), x = lerp(prev.x, G.x, k), y = lerp(prev.y, G.y, k);
+  const scroll = Math.max(0, dist - wasDist); lastDist = dist;
+  if (mode === 'play' && !G.alive && !crashT) crashT = clock; if (G.alive) crashT = 0;
+  if (crashT && mode === 'play' && clock - crashT > 1.25) finish();
+
+  // Pip
+  const want = mode === 'menu' ? 'idle' : !G.alive ? 'crash' : G.bump > 0 ? 'bump' : G.duck > 0 && G.grounded ? 'duck' : !G.grounded ? 'air' : 'run';
+  if (want !== pose.mode) pose = { mode: want, t: 0 }; else pose.t += dt * (want === 'crash' ? Math.max(slow, .55) : 1);
+  const lean = clamp((G.lane * LANE_W - x) / LANE_W, -1, 1), climb = G.grounded && scroll > .001 && y > .01 && y < 2.09 ? Math.atan2(6 * .35, 6) : 0;
+  hero.position.set(x, y, 0); pip.root.visible = !(G.alive && G.grace > .15 && mode !== 'menu' && Math.sin(G.grace * (CALM ? 16 : 38)) > .35);   // blinks while nothing can hurt Pip
+  pip.update(dt, { ...pose, speed: G.speed, vy: G.vy, lean, pitch: y > prevY + 1e-5 ? climb : 0 }); prevY = y;
+  auras.update(clock, dt, G.power);
+  if (want === 'run' && scroll) { stride += scroll; const len = Math.max(1.5 + G.speed * .04, G.speed / 8.6); if (stride > len) { stride = 0; audio.step(G.speed); dust.dust(x, y, .3, 2, .7 + G.speed * .02); } }
+  if (scroll && Math.random() < dt * 40) dust.mote(G.speed);
+
+  // world
+  const E = eraAt(dist); if (E.start !== eraNow.start) enterEra(E, true); eraNow = E;
+  const [l0, l1] = LAMP[E.id]; lamp.intensity = 26 * lerp(l0, l1, E.u); glow.emissiveIntensity = .3 + .5 * lerp(l0, l1, E.u);
+  riftT += dt; const boom = strike.update(dist, dt, clock, world.fog.color); if (boom.cue && mode === 'play') audio.play(boom.cue);
+  world.update(dist, E.u, dt, x); drawCourse(dist, x, y, clock, E); dust.update(dt, scroll);
+  const toRift = dist - (E.start + ERA_LEN); rift.update(toRift, clock);
+  if (boom.glow) { world.hemi.intensity += boom.glow * 2.2; world.sun.intensity *= 1 - .6 * boom.glow; }
+  if (G.alive) shake = Math.max(shake, boom.shake);
+  const leap = Math.exp(-riftT * 4.5), pullIn = mode === 'play' ? Math.max(0, 1 + toRift / 26) ** 2 : 0, soft = CALM ? .35 : 1;
+  picture.flash(Math.min(1, Math.max(leap * .95, boom.flash) * soft), CALM ? 0 : Math.min(1, pullIn + leap) * .8, boom.flash > leap ? white : tint);
+
+  // camera
+  const wide = camera.aspect < 1 ? 1.45 : 1, fast = clamp((G.speed - 13) / 21, 0, 1);
+  if (mode === 'menu') { const a = Math.sin(clock * .25) * .35 + .55; wantEye.set(Math.sin(a) * 4.7 * wide, 1.75, -Math.cos(a) * 4.7 * wide); wantAim.set(0, camera.aspect < 1 ? .75 : .95, 0); }
+  else {
+    camY += (y * (G.grounded ? .85 : .4) - camY) * ease(6, dt);
+    wantEye.set(x * .72, 3.55 + camY + (wide - 1) * 1.8, (6.1 + fast * .5) * wide); wantAim.set(x * .8, 1.35 + camY * .9, -7);
+    if (!G.alive) { wantEye.set(x * .8 + 2.4, 2.3 + y, 4.6 * wide); wantAim.set(x, .8 + y, -.4); }
+  }
+  const rate = mode === 'menu' ? 2.2 : modeT < 1.3 && G.dist < 40 ? 4.5 : G.alive ? 11 : 3.2;
+  eye.lerp(wantEye, ease(rate, dt)); aim.lerp(wantAim, ease(rate, dt)); camera.position.copy(eye);
+  shake = Math.max(0, shake - dt * 2.2); hit = Math.max(0, hit - dt * 1.4);
+  if (!CALM) { const s = shake * shake * .35; camera.position.x += Math.sin(clock * 71) * s; camera.position.y += Math.sin(clock * 93) * s; }
+  camera.lookAt(aim); if (!CALM && G.alive && mode === 'play') camera.rotateZ(-lean * .035);
+  const fov = (camera.aspect < 1 ? 66 : 58) + (mode === 'play' && G.alive ? fast * 15 : 0);
+  if (Math.abs(fov - camera.fov) > .02) { camera.fov += (fov - camera.fov) * ease(3, dt); camera.updateProjectionMatrix(); dust.resize(canvas.height, camera.fov); }
+  picture.set(mode === 'play' && G.alive && !CALM ? .02 + fast * .06 : 0, hit); picture.render();
+
+  if (mode === 'play') { ui.hud({ score: Math.floor(G.score), best: save.best, eggs: G.eggs, mult: G.mult, power: G.power, lives: G.lives, speed: G.speed, year: yearAt(E), era: ERAS[E.index].name, eraId: E.id, loop: E.loop }); audio.setMusic(G.alive ? 'run' : 'off', fast); }
+}
+let lastDist = 0, crashT = 0, prevY = 0;
+
+function resize() {
+  const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); picture.resize(w, h, ratio);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); dust.resize(canvas.height, camera.fov);
+}
+addEventListener('resize', resize); resize();
+document.addEventListener('visibilitychange', () => { if (document.hidden) on.pause(); });
+
+let last = performance.now(), costs = [], settled = 0;
+function tick(now) {
+  requestAnimationFrame(tick); const gap = (now - last) / 1000; last = now; frame(Math.min(gap, .05));
+  if (gap < .2 && ++settled > 60) costs.push(gap);                 // drop resolution if this machine struggles
+  if (costs.length === 90) { const mid = costs.sort((a, b) => a - b)[45]; costs = []; if (mid > .019 && ratio > .75) { ratio = Math.max(.75, ratio * .82); resize(); } }
+}
+// draw every era and hazard once now, so nothing has to be built or uploaded in the middle of a run
+pip.root.updateMatrixWorld(true);
+for (let i = 0; i < ERAS.length; i++) {
+  world.setEra(i); rift.update(-60, 0); strike.warm(i === 5);
+  for (const k of [...HAZARDS, ...(i ? [] : TAKE)]) { const pair = [borrow(k, i), borrow(k, i)]; pair.forEach((o, n) => { o.root.position.set(0, 0, -20); live.set(`warm${k}${n}`, o); }); }
+  world.update(i * 40, 0); renderer.setRenderTarget(null); picture.render(); clearCourse(); await progress(.6 + .4 * (i + 1) / ERAS.length);
+}
+strike.warm(false); enterEra(eraAt(0), false); last = performance.now(); showMenu(); frame(0); requestAnimationFrame(tick);
+window.game = { drawn: () => [...live].map(([id, o]) => ({ id, kind: o.kind, x: o.root.position.x, z: o.root.position.z, visible: o.root.visible })), get G() { return G; }, get mode() { return mode; }, get era() { return eraNow; }, world, strike, picture, get ratio() { return ratio; }, renderer, camera, on, scene, frame, simulate, save };
+window.ready = true;

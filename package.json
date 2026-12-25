@@ -1,0 +1,14 @@
+{
+  "name": "lost-signal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "models": "sh blender/build.sh",
+    "build": "node build.mjs",
+    "test": "node --test test/game.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}
