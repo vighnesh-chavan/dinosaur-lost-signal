@@ -5,6 +5,7 @@ import { LANE_W } from './course.js';
 import { makeRunner } from './pip.js';
 import { makeBoost } from './boost.js';
 import { SEAT_COLOURS } from './species.js';
+import { RACE } from './race.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const NEAR = 2.4, SPREAD = [-.42, .42, -.2, .2, -.6, .6];         // side steps, so runners at the same spot do not melt together
@@ -28,7 +29,7 @@ export function makeRivals(scene, kits, dust) {
   function take(dino) {
     const i = pool.findIndex(a => a.dino === dino); if (i >= 0) return pool.splice(i, 1)[0];
     const root = new THREE.Group(), runner = makeRunner(kits[dino], { fades: true }); runner.root.rotation.y = Math.PI; root.add(runner.root); scene.add(root);
-    return { dino, root, runner, boost: makeBoost(root, dino), pose: { mode: 'idle', t: 0 }, fade: 0, tag: null, stride: 0 };
+    return { dino, root, runner, boost: makeBoost(root, dino), pose: { mode: 'idle', t: 0 }, fade: 0, tag: null, move: 9 };
   }
   const release = a => { a.tag?.userData.free(); a.tag?.removeFromParent(); a.tag = null; a.root.visible = false; pool.push(a); };
   return {
@@ -53,6 +54,8 @@ export function makeRivals(scene, kits, dust) {
         a.root.position.set(x, r.y, z); a.runner.fade(a.fade);
         const mode = r.mode === 'dash' ? 'run' : r.mode; if (mode !== a.pose.mode) { a.pose.mode = mode; a.pose.t = 0; } else a.pose.t += dt;
         a.pose.speed = Math.max(r.speed, 4); a.pose.vy = r.vy; a.pose.lean = clamp((r.lane * LANE_W - r.x) / LANE_W, -1, 1); a.pose.dash = r.dash; a.pose.pitch = 0;
+        if (r.attack > .05 && a.move > 1.2) { a.move = 0; a.pose.side = r.side || 1; } a.move += dt;       // plays through at its own pace, however late the news
+        const u = a.move < RACE.attack ? a.move / RACE.attack : -1; a.pose.attack = u < 0 ? 0 : 1 - u; a.boost.attack(u, a.pose.side);
         a.runner.root.visible = !(r.grace > .15 && !r.done && Math.sin(clock * 38) > .35);
         a.runner.update(dt, a.pose);
         const tip = a.boost.update(dt, clock, r.dash > 0, a.runner);

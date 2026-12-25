@@ -162,7 +162,7 @@ function gearMaterial(uniforms) {     // tuck: the head spikes sink out of sight
       .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed += uSway * sway;');
     sh.fragmentShader = sh.fragmentShader      // plates that light up during a boost
       .replace('#include <common>', '#include <common>\nuniform float uLit;\nvarying float vLit;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += mix(vColor.rgb, vec3(1.0, 0.62, 0.18), 0.6) * vLit * uLit;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += mix(vColor.rgb, vec3(1.0, 0.42, 0.06), 0.6) * vLit * uLit;');
   };
   return tagged(bend(m), 'pip-gear');
 }
@@ -273,7 +273,7 @@ export function makeKit(id, gltfScene, outfitScene) {
   const at = n => model.getObjectByName(n)?.getWorldPosition(V());
   return { id, model, outfitScene, eyes, tip, tailEnd: at('mark_tail') ?? V(0, 1.085, -1.43), look: SPECIES.find(s => s.id === id) };
 }
-const isPlate = () => 0;
+const isPlate = (r, g, b) => (r > .45 && b < .25 && r > g * 1.5 ? 1 : 0);        // the only orange on it
 
 /** One dinosaur on screen. Cheap to make: shape and weights are shared through the kit. */
 export function makeRunner(kit, { fades = false } = {}) {
@@ -454,7 +454,7 @@ export function makeRunner(kit, { fades = false } = {}) {
       const turn = kit.id === 'pip' ? R.hips + 1 : -1;     // Pip's full turn must not be unwound while blending out
       for (let i = 0; i < SIZE; i++) out[i] += (dashPose[i] - out[i]) * (i === turn ? 1 : k);
     }
-    swayU.uLit.value = dashK * (1.6 + sin(time * 31) * .5);
+    swayU.uLit.value = dashK * (.5 + sin(time * 31) * .16);
 
     // springs: lane lean, slope, squash, tail and antenna follow-through
     const wantLean = mode === 'crash' || mode === 'idle' || mode === 'cheer' ? 0 : clamp(pose.lean ?? 0, -1, 1);
