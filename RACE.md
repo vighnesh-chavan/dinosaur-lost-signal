@@ -43,7 +43,9 @@ New pose modes: `dash` (the species' own tail boost) and `cheer`.
 - Eggs without a crash raise speed a little; being far behind raises speed a little; a hit slows you for a moment.
 - No lives left: `down` counts 3 s, then you are back with 3 lives and the road ahead cleared. `alive` stays true in races.
 - Pickups are each player's own; runners pass through each other.
-- `RACE.finish` metres. Extra events: `dashready`, `dash`, `dashend`, `downed`, `back`, `finish`.
+- **Attack** (F): `input.attack` starts a `RACE.attack` s move, then `RACE.cool` s wait. It lands on the closest runner within `RACE.reach` m along and `RACE.side` m across
+  (`target(me, others)`). The one hit stumbles (`struck(G, by)`): slower, boost and streak gone, no life lost, `RACE.safe` s of peace after. A shield blocks it. Each species has its own move.
+- `RACE.finish` metres. Extra events: `attack`, `struck`, `dashready`, `dash`, `dashend`, `downed`, `back`, `finish`.
 
 ## Network
 Each device simulates its own runner. The server decides rooms, seed, start time, order of finish, and refuses impossible claims.
@@ -55,9 +57,10 @@ makeNet({ url, on, open = u => new WebSocket(u), now = () => performance.now() /
 //                 'finished' { id, time, place } | 'over' { board } | 'lost' { trying: bool } | 'back' | 'closed' { text }
 net.create({ name, dino }); net.join({ code, name, dino }); net.leave(); net.start(); net.dino(id)
 net.time()            // the server's clock in seconds, from the quickest recent ping
-net.send(state)       // call every frame; sends at most 15 a second. state: { dist, speed, x, y, vy, lane, mode, dash, grace, lives }
+net.send(state)       // call every frame; sends at most 15 a second. state: { dist, speed, x, y, vy, lane, mode, dash, attack, grace, lives }
 net.finish(time)      // race time in seconds
-net.rivals()          // others now: [{ id, name, dino, seat, dist, speed, x, y, vy, lane, mode, dash, grace, lives, away, left, done }]
+net.attack(id)        // my attack reached this rival. The server checks and tells everybody: on('hit', { by, to })
+net.rivals()          // others now: [{ id, name, dino, seat, dist, speed, x, y, vy, lane, mode, dash, attack, grace, lives, away, left, done }]
                       // dist carried forward by speed to net.time() (at most .5 s), corrections blended over ~.15 s, big jumps at once. No garbage per frame.
 net.room              // null | { code, you, host, racing, players: [{ id, name, dino, seat, on }] }   seat 0..5 = colour
 ```
@@ -74,17 +77,17 @@ Protocol version checked; mismatch says reload. State is in memory only.
 ## Interface (`src/ui.js`, `src/lobby.js`, `src/style.css`, `src/input.js`, `src/audio.js`)
 Names and every other text that came from a person or the network: `textContent` only, never `innerHTML`.
 ```js
-on: { play, pause, resume, restart, home, mute, dino(id), friends, create(name), join(code, name), leave, start, again, dash }
+on: { play, pause, resume, restart, home, mute, dino(id), friends, create(name), join(code, name), leave, start, again, dash, attack }
 ui.menu({ best, dinos: SPECIES, dino })
 ui.show('menu'|'play'|'pause'|'over'|'loading'|'friends'|'room'|'race'|'podium')
 ui.friends({ name, code, dinos, dino, busy, error, offline })   // offline: opened from a file, so say where races work
 ui.room({ code, link, players, you, host, racing, dinos, dino })
 ui.countdown(3|2|1|0|null)      // 0 = Go
-ui.race({ place, of, time, meter, dash, lives, streak, speed, down, power, finish, runners: [{ id, name, seat, you, dist, done, left }] })   // every frame: touch the DOM only on change
+ui.race({ place, of, time, meter, dash, attack /* 0..1 ready */, near /* somebody in reach */, lives, streak, speed, down, power, finish, runners: [{ id, name, seat, you, dist, done, left }] })   // every frame: touch the DOM only on change
 ui.podium({ board, you, host, over })   // fills in while others are still running; over: everybody is in
 SEAT_COLOURS (exported from src/species.js): six colours, one per seat, used for tags, dots and lists
 ```
 `race` has a big thumb-friendly boost button on touch (acts on pointerdown) and a boost bar that begs to be pressed when full;
 a course strip with everyone's dot; place in big type. Menu button in a race asks before leaving (the race goes on).
-input: `take()` also gives `dash` (either Shift, or E). Typing in a text field must never reach the game, the menu keys or mute.
-audio.play new names: `dashready`, `dash` ({ dino }: six different sounds), `dashend`, `downed`, `back`, `finish`, `count`, `go`, `cheer`.
+input: `take()` also gives `dash` (either Shift, or E) and `attack` (F). Typing in a text field must never reach the game, the menu keys or mute.
+audio.play new names: `attack` ({ dino }: six different sounds), `struck`, `landed`, `dashready`, `dash` ({ dino }: six different sounds), `dashend`, `downed`, `back`, `finish`, `count`, `go`, `cheer`.

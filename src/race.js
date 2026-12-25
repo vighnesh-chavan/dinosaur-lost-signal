@@ -1,9 +1,10 @@
 // Race rules on top of the solo simulation: tail boosts ("dash"), streaks, catching up, being knocked out for a moment.
 // Pure numbers. Speeds are factors on the solo speed; together they never pass TOP, which the race course is spaced for.
-export const RACE = { finish: 3300, dash: 3, down: 3, top: 1.36 };
+export const RACE = { finish: 3300, dash: 3, down: 3, top: 1.36,
+  attack: .55, cool: 2.2, safe: 2.5, reach: 3.4, side: 3.0 };     // reach: metres ahead or behind, side: metres across
 const STREAK = .08, STREAK_EGGS = 40, CHASE = .06, CHASE_FAR = 160, DASH = .24, PER_EGG = .034, PER_PICKUP = .4;
 
-export const newRace = () => ({ finish: RACE.finish, meter: 0, dash: 0, down: 0, slow: 0, gap: 0, done: null });
+export const newRace = () => ({ finish: RACE.finish, meter: 0, dash: 0, down: 0, slow: 0, gap: 0, done: null, attack: 0, cool: 0, safe: 0 });
 
 const down = (t, dt) => (t > dt ? t - dt : 0);
 const say = (G, type, more) => G.events.push({ type, ...more });
@@ -33,6 +34,27 @@ export function knockout(G, kind, lives) {
   stagger(G); G.race.down = RACE.down; G.lives = lives; G.grace = 0; G.speed = 0; say(G, 'downed', { kind });
 }
 
+/** who an attack would reach: the closest of others ({ id, dist, x, y, ... }), or null */
+export function target(me, others) {
+  let best = null, near = 9;
+  for (const o of others) {
+    if (o.left || o.away || o.done || o.mode === 'crash') continue;
+    const along = Math.abs(o.dist - me.dist), across = Math.abs(o.x - me.x);
+    if (along > RACE.reach || across > RACE.side || Math.abs(o.y - me.y) > 1.8) continue;
+    if (along + across * .5 < near) { near = along + across * .5; best = o; }
+  }
+  return best;
+}
+/** somebody's attack landed on this runner: a stumble, never a life. Returns false when it had no effect. */
+export function struck(G, by) {
+  const r = G.race;
+  if (r.done !== null || r.down > 0 || r.safe > 0 || G.grace > 0) return false;
+  r.safe = RACE.safe;
+  if (G.power.shield > 0) { G.power.shield = 0; say(G, 'shieldbreak', { by }); return true; }
+  stagger(G, .85); G.combo = 0; G.bump = .55; G.grace = 1.1;      // nothing else can hurt during the stumble
+  say(G, 'struck', { by }); return true;
+}
+
 /** once per step, before moving. Returns false while the runner is sitting out. */
 export function raceStep(G, input, dt) {
   const r = G.race;
@@ -43,7 +65,8 @@ export function raceStep(G, input, dt) {
     for (const it of G.course.items) if (it.s > G.dist - 4 && it.s < G.dist + 45 && it.kind !== 'slab') it.taken = true;
     say(G, 'back');
   }
-  r.slow = down(r.slow, dt / 1.3);
+  r.slow = down(r.slow, dt / 1.3); r.attack = down(r.attack, dt); r.cool = down(r.cool, dt); r.safe = down(r.safe, dt);
+  if (input.attack && !r.cool && r.done === null) { r.attack = RACE.attack; r.cool = RACE.cool; say(G, 'attack'); }
   if (r.dash > 0) { r.dash = down(r.dash, dt); if (!r.dash) say(G, 'dashend'); }
   if (input.dash && r.meter >= 1 && r.done === null) { r.meter = 0; r.dash = RACE.dash; say(G, 'dash'); }
   return true;

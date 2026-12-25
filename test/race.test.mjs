@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KINDS, makeCourse, speedAt } from '../src/course.js';
 import { DT, LIVES, newGame, step, autopilot } from '../src/physics.js';
-import { RACE } from '../src/race.js';
+import { RACE, target, struck } from '../src/race.js';
 import { ERA_LEN, STRIKE_ERA, STRIKE_LEN } from '../src/timeline.js';
 
 const NONE = { left: false, right: false, jump: false, duck: false, duckHeld: false, dash: false };
@@ -65,4 +65,18 @@ test('over the line: one finish, nothing hurts, and the runner stops', () => {
   const G = scene([item('boulder', 0, RACE.finish + 8)], { dist: RACE.finish - 5 });
   const ev = run(G, 6); assert.equal(has(ev, 'finish'), 1); assert.equal(has(ev, 'lifelost'), 0); assert.ok(G.speed < .5);
   const at = G.dist; run(G, 2); assert.ok(G.dist - at < .5);
+});
+test('attack: one move at a time, then a wait', () => {
+  const G = scene(); const ev = run(G, 3, () => ({ ...NONE, attack: true })); assert.equal(has(ev, 'attack'), 2);
+});
+test('an attack reaches the closest runner beside you, and nobody far, finished or knocked out', () => {
+  const me = { dist: 100, x: 0, y: 0 }, o = (id, dist, x, more) => ({ id, dist, x, y: 0, mode: 'run', ...more });
+  assert.equal(target(me, [o('a', 103, 2.3), o('b', 101, -2.3)]).id, 'b');
+  for (const far of [o('a', 104, 0), o('a', 100, 4.6), o('a', 100, 2.3, { y: 2.1 }), o('a', 100, 2.3, { done: 90 }), o('a', 100, 2.3, { left: true }), o('a', 100, 2.3, { mode: 'crash' })]) assert.equal(target(me, [far]), null);
+});
+test('being hit: slower, boost gone, no life lost, then a moment of peace; a shield takes it', () => {
+  const G = scene(); run(G, 2); G.race.dash = 2; G.combo = 9; const v = G.speed;
+  assert.equal(struck(G, 'x'), true); assert.equal(struck(G, 'x'), false); assert.equal(G.lives, LIVES); assert.equal(G.race.dash, 0); assert.equal(G.combo, 0);
+  run(G, .4); assert.ok(G.speed < v * .8); run(G, 1.5); assert.equal(struck(G, 'x'), false); run(G, 1); assert.equal(struck(G, 'x'), true);
+  const S = scene(); S.power.shield = 1; assert.equal(struck(S, 'x'), true); assert.equal(S.power.shield, 0); assert.equal(S.race.slow, 0);
 });

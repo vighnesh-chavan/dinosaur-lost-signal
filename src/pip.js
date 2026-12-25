@@ -1,15 +1,10 @@
-// Pip and the pteros: skins, materials and all of the procedural animation. Models face +Z.
+// The dinosaurs and the pteros: materials and all of the procedural animation. Models face +Z.
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { bend, makeSolid } from './world.js';
+import { SPECIES } from './species.js';
+import { DASHES, ATTACKS } from './dashes.js';
 
-export const SKINS = [
-  { id: 'teal', name: 'Signal Teal', cost: 0, body: '#1fae9f', belly: '#ffe6b0', stripe: '#0d5f6e' },
-  { id: 'ember', name: 'Ember', cost: 150, body: '#ee6a3a', belly: '#ffdfae', stripe: '#8e2338' },
-  { id: 'storm', name: 'Static Storm', cost: 400, body: '#7a63d6', belly: '#e9dcff', stripe: '#35256f' },
-  { id: 'dune', name: 'Dune Gold', cost: 800, body: '#e8b23a', belly: '#fff3cf', stripe: '#a4551c' },
-  { id: 'night', name: 'No Signal', cost: 1500, body: '#323a56', belly: '#9fb0c8', stripe: '#4dffd2' },
-];
 
 const { sin, cos, PI, max, min, abs, hypot } = Math;
 const clamp = (v, a, b) => min(b, max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
@@ -109,6 +104,14 @@ const POSES = {
     arms(p, breath * .06, breath * .06 + max(0, sin(t * .7)) ** 6 * -.5, .08, breath * .1);
     setLeg(p, 0, .25, GROUND, .06); setLeg(p, 1, .25, GROUND, -.03);
   },
+  cheer(p, c) {                                          // over the line: bouncing with both arms up
+    const a = c.t * 7.5, hop = abs(sin(a)), k = smooth(c.t / .25);
+    p[HIP] = sin(a) * .05; p[HIP + 1] = -.06 + hop * .26; p[HIP + 2] = 0;
+    setR(p, 'hips', -.10, sin(a) * .16, sin(a) * .07); setR(p, 'chest', -.14); setR(p, 'neck', -.12, sin(a * .5) * .3); setR(p, 'head', -.05, sin(a * .5) * .25, sin(a) * .16); setR(p, 'jaw', .5);
+    tail(p, i => .10 + hop * .06 * i, i => sin(a - i * .7) * .28);
+    arms(p, -2.1 * k + sin(a * 2) * .2, -2.1 * k - sin(a * 2) * .2, .55, -.3);
+    setLeg(p, 0, .25, GROUND + hop * .24, .06, REST_ANGLE - hop * .5, 0); setLeg(p, 1, .25, GROUND + hop * .24, -.03, REST_ANGLE - hop * .5, 0);
+  },
   bump(p, c) {                                           // stumbling on, shaking it off
     POSES.run(p, c);
     const k = Math.exp(-c.t * 3.2), s = sin(c.t * 24) * k;
@@ -133,7 +136,7 @@ const POSES = {
     setLeg(p, 1, lerp(.24, .34, hit), GROUND + hop * .30, lerp(-.2, .24, hit), lerp(REST_ANGLE, 1.3, hit), -.5 * hit);
   },
 };
-const RATE = { run: 14, duck: 24, air: 18, idle: 7, bump: 18, crash: 22 };
+const RATE = { run: 14, duck: 24, air: 18, idle: 7, bump: 18, crash: 22, cheer: 10 };
 
 // ------------------------------------------------------------------ materials
 function skinMaterial(uniforms) {
@@ -154,11 +157,24 @@ function gearMaterial(uniforms) {     // tuck: the head spikes sink out of sight
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float sway;\nattribute vec3 tuck;\nuniform vec3 uSway;\nuniform float uHat;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += tuck * uHat;')
+      .replace('#include <common>', '#include <common>\nattribute float sway, lit;\nattribute vec3 tuck;\nuniform vec3 uSway;\nuniform float uHat;\nvarying float vLit;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = lit; transformed += tuck * uHat;')
       .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed += uSway * sway;');
+    sh.fragmentShader = sh.fragmentShader      // plates that light up during a boost
+      .replace('#include <common>', '#include <common>\nuniform float uLit;\nvarying float vLit;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += mix(vColor.rgb, vec3(1.0, 0.62, 0.18), 0.6) * vLit * uLit;');
   };
   return tagged(bend(m), 'pip-gear');
+}
+/** lets a whole dinosaur be drawn see-through without sorting: a fixed pattern of pixels is left out */
+function fading(m, uFade) {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = function (sh, renderer) {
+    before.call(this, sh, renderer); sh.uniforms.uFade = uFade;
+    sh.fragmentShader = 'uniform float uFade;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uFade < 0.99 && fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) > uFade) discard;');
+  };
+  m.customProgramCacheKey = () => key + 'fade';
+  return m;
 }
 function tagged(m, tag) {        // bend() wraps onBeforeCompile, so the default cache key can no longer tell materials apart
   const key = m.customProgramCacheKey();
@@ -176,21 +192,100 @@ function points(mesh, keep) {                            // rest-pose vertices i
   return out;
 }
 
-export function makePip(gltfScene, outfitScene) {
+/** Everything that is done once per species: reads the model, cleans up its weights, marks what sways, tucks away or glows. */
+export function makeKit(id, gltfScene, outfitScene) {
   const model = cloneSkinned(gltfScene);
   model.getObjectByName('ptero')?.removeFromParent();
   model.updateMatrixWorld(true);
+  const meshes = []; model.traverse(o => { if (o.isMesh) meshes.push(o); });
+  const isGear = o => { for (let n = o; n; n = n.parent) if (/^(pip)?gear/i.test(n.name)) return true; return false; };
+  for (const o of meshes) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; }
 
+  // the feet must not be dragged about by the trunk: drop any such stray skin weights near the ground
+  for (const o of meshes) {
+    o.geometry = o.geometry.clone();
+    const { position, skinIndex, skinWeight } = o.geometry.attributes, v = V();
+    for (let i = 0; i < position.count; i++) {
+      if (v.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld).y > .32) continue;
+      const w = [0, 1, 2, 3].map(j => /^(thigh|shin|foot|toes)/.test(o.skeleton.bones[skinIndex.getComponent(i, j)].name) ? skinWeight.getComponent(i, j) : 0);
+      const sum = w[0] + w[1] + w[2] + w[3];
+      if (sum > 0) skinWeight.setXYZW(i, w[0] / sum, w[1] / sum, w[2] / sum, w[3] / sum);
+    }
+  }
+
+  // pipgear: antenna sway weights, the tip, and eyelids
+  const gearMeshes = meshes.filter(isGear), bodyMeshes = meshes.filter(o => !isGear(o));
+  for (const o of bodyMeshes) {
+    // no pale belly on the outer tail: from the game camera it points at you and reads as a ring
+    const { position, color } = o.geometry.attributes, v = V();
+    for (let i = 0; i < position.count; i++) {
+      const z = v.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld).z;
+      color.setX(i, color.getX(i) * min(1, max(0, (z + .75) / .45)));
+    }
+  }
+  for (const o of gearMeshes) o.userData.gear = true;
+  let tip = V(0, 1.9, -.35), ballR = .06;
+  const behind = gearMeshes.flatMap(o => points(o, v => v.z < .1));
+  if (id === 'pip' && behind.length) {
+    const top = behind.reduce((a, b) => (b.y > a.y ? b : a));
+    const ball = behind.filter(v => v.distanceTo(top) < .12);
+    tip = ball.reduce((a, b) => a.add(b), V()).divideScalar(ball.length);
+    ballR = clamp(top.y - tip.y, .02, .12);
+  }
+  const SPAN = .55;
+  for (const o of gearMeshes) {
+    const pos = o.geometry.attributes.position, w = new Float32Array(pos.count), v = V();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const near = 1 - smooth((hypot(v.x - tip.x, v.z - tip.z) - .16) / .1);
+      if (id === 'pip') w[i] = clamp((v.y - (tip.y - SPAN)) / (SPAN - ballR), 0, 1) ** 2 * near;     // the whole ball moves as one
+    }
+    o.geometry.setAttribute('sway', new THREE.BufferAttribute(w, 1));
+  }
+  // head spikes (the orange vertices on the crown): how far each must move to hide inside the skull
+  for (const o of gearMeshes) {
+    const pos = o.geometry.attributes.position, col = o.geometry.attributes.color, tuck = new Float32Array(pos.count * 3), v = V(), inside = V();
+    const toLocal = o.matrixWorld.clone().invert();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (id !== 'pip' || !(v.y > 1.6 && abs(v.x) < .07 && col.getX(i) > .5 && col.getZ(i) < .25 && col.getY(i) < .7)) continue;
+      inside.set(0, 1.55, v.z - .02).applyMatrix4(toLocal).sub(v.fromBufferAttribute(pos, i)).toArray(tuck, i * 3);
+    }
+    o.geometry.setAttribute('tuck', new THREE.BufferAttribute(tuck, 3));
+  }
+
+  for (const o of gearMeshes) {                          // the stegosaurus' plates and tail spikes can glow
+    const n = o.geometry.attributes.position.count, col = o.geometry.attributes.color, lit = new Float32Array(n);
+    if (id === 'stego') for (let i = 0; i < n; i++) lit[i] = isPlate(col.getX(i), col.getY(i), col.getZ(i));
+    o.geometry.setAttribute('lit', new THREE.BufferAttribute(lit, 1));
+  }
+  // eyes, for the lids: Pip's are found by looking for white, the others say where theirs are
+  const eyes = [];
+  for (const side of [1, -1]) {
+    const mark = model.getObjectByName('mark_eye' + (side > 0 ? 'L' : 'R'));
+    if (mark) { eyes.push({ c: mark.getWorldPosition(V()), h: V(abs(mark.scale.x), abs(mark.scale.y), abs(mark.scale.z)) }); continue; }
+    const white = gearMeshes.flatMap(o => points(o, (v, col, i) =>
+      v.z > .4 && v.y > 1.15 && v.x * side > .03 && col && min(col.getX(i), col.getY(i), col.getZ(i)) > .55));
+    if (white.length < 6) continue;
+    const box = new THREE.Box3().setFromPoints(white), c = box.getCenter(V()), h = box.getSize(V()).multiplyScalar(.5);
+    if (max(h.x, h.y, h.z) <= .2) eyes.push({ c, h });
+  }
+  const at = n => model.getObjectByName(n)?.getWorldPosition(V());
+  return { id, model, outfitScene, eyes, tip, tailEnd: at('mark_tail') ?? V(0, 1.085, -1.43), look: SPECIES.find(s => s.id === id) };
+}
+const isPlate = () => 0;
+
+/** One dinosaur on screen. Cheap to make: shape and weights are shared through the kit. */
+export function makeRunner(kit, { fades = false } = {}) {
+  const model = cloneSkinned(kit.model), { tip, look, outfitScene } = kit;
+  model.updateMatrixWorld(true);
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body); body.add(model);
-
-  const uniforms = { uBody: { value: new THREE.Color() }, uBelly: { value: new THREE.Color() }, uStripe: { value: new THREE.Color() } };
-  const swayU = { uSway: { value: V() }, uHat: { value: 0 } };
-  const skin = skinMaterial(uniforms), gear = gearMaterial(swayU);
-  const meshes = []; model.traverse(o => { if (o.isMesh) meshes.push(o); });
-  // names first, falling back to "has mask colours": the mask never uses pure white
-  const isGear = o => { for (let n = o; n; n = n.parent) if (/^pipgear/i.test(n.name)) return true; return false; };
-  for (const o of meshes) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; }
+  const uniforms = { uBody: { value: new THREE.Color(look.body) }, uBelly: { value: new THREE.Color(look.belly) }, uStripe: { value: new THREE.Color(look.stripe) } };
+  const swayU = { uSway: { value: V() }, uHat: { value: 0 }, uLit: { value: 0 } };
+  const uFade = { value: 1 }, soft = m => (fades ? fading(m, uFade) : m);
+  const skin = soft(skinMaterial(uniforms)), gear = soft(gearMaterial(swayU));
+  model.traverse(o => { if (o.isMesh) { o.material = o.userData.gear ? gear : skin; o.frustumCulled = false; } });
 
   // skeleton at rest
   const bones = {}, rest = {};
@@ -214,73 +309,16 @@ export function makePip(gltfScene, outfitScene) {
       rest: Math.atan2(d3.z, -d3.y), ball: t.clone() };
   });
 
-  // the feet must not be dragged about by the trunk: drop any such stray skin weights near the ground
-  for (const o of meshes) {
-    o.geometry = o.geometry.clone();
-    const { position, skinIndex, skinWeight } = o.geometry.attributes, v = V();
-    for (let i = 0; i < position.count; i++) {
-      if (v.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld).y > .32) continue;
-      const w = [0, 1, 2, 3].map(j => /^(thigh|shin|foot|toes)/.test(o.skeleton.bones[skinIndex.getComponent(i, j)].name) ? skinWeight.getComponent(i, j) : 0);
-      const sum = w[0] + w[1] + w[2] + w[3];
-      if (sum > 0) skinWeight.setXYZW(i, w[0] / sum, w[1] / sum, w[2] / sum, w[3] / sum);
-    }
-  }
-
-  // pipgear: antenna sway weights, the tip, and eyelids
-  const gearMeshes = meshes.filter(isGear), bodyMeshes = meshes.filter(o => !isGear(o));
-  for (const o of bodyMeshes) {
-    o.material = skin;
-    // no pale belly on the outer tail: from the game camera it points at you and reads as a ring
-    const { position, color } = o.geometry.attributes, v = V();
-    for (let i = 0; i < position.count; i++) {
-      const z = v.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld).z;
-      color.setX(i, color.getX(i) * min(1, max(0, (z + .75) / .45)));
-    }
-  }
-  for (const o of gearMeshes) o.material = gear;
-  let tip = V(0, 1.9, -.35), ballR = .06;
-  const behind = gearMeshes.flatMap(o => points(o, v => v.z < .1));
-  if (behind.length) {
-    const top = behind.reduce((a, b) => (b.y > a.y ? b : a));
-    const ball = behind.filter(v => v.distanceTo(top) < .12);
-    tip = ball.reduce((a, b) => a.add(b), V()).divideScalar(ball.length);
-    ballR = clamp(top.y - tip.y, .02, .12);
-  }
-  const SPAN = .55;
-  for (const o of gearMeshes) {
-    const pos = o.geometry.attributes.position, w = new Float32Array(pos.count), v = V();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-      const near = 1 - smooth((hypot(v.x - tip.x, v.z - tip.z) - .16) / .1);
-      w[i] = clamp((v.y - (tip.y - SPAN)) / (SPAN - ballR), 0, 1) ** 2 * near;     // the whole ball moves as one
-    }
-    o.geometry.setAttribute('sway', new THREE.BufferAttribute(w, 1));
-  }
-  // head spikes (the orange vertices on the crown): how far each must move to hide inside the skull
-  for (const o of gearMeshes) {
-    const pos = o.geometry.attributes.position, col = o.geometry.attributes.color, tuck = new Float32Array(pos.count * 3), v = V(), inside = V();
-    const toLocal = o.matrixWorld.clone().invert();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-      if (!(v.y > 1.6 && abs(v.x) < .07 && col.getX(i) > .5 && col.getZ(i) < .25 && col.getY(i) < .7)) continue;
-      inside.set(0, 1.55, v.z - .02).applyMatrix4(toLocal).sub(v.fromBufferAttribute(pos, i)).toArray(tuck, i * 3);
-    }
-    o.geometry.setAttribute('tuck', new THREE.BufferAttribute(tuck, 3));
-  }
-
   const antennaTip = new THREE.Object3D();
   const tipRest = tip.clone().sub(rest.chest.p).applyQuaternion(rest.chest.q.clone().invert());
   antennaTip.position.copy(tipRest); bones.chest.add(antennaTip);
 
-  const lidMat = tagged(bend(new THREE.MeshStandardMaterial({ roughness: .7 })), 'pip-lid');
+  const tailTip = new THREE.Object3D(); tailTip.position.copy(kit.tailEnd).sub(rest.tail4.p).applyQuaternion(rest.tail4.q.clone().invert()); bones.tail4.add(tailTip);
+
+  const lidMat = soft(tagged(bend(new THREE.MeshStandardMaterial({ roughness: .7, color: new THREE.Color(look.body).multiplyScalar(.85) })), 'pip-lid'));
   const lids = [], lidGeo = new THREE.SphereGeometry(1, 18, 12);
-  const lashGeo = new THREE.TorusGeometry(.97, .08, 6, 20, PI), lashMat = tagged(bend(new THREE.MeshStandardMaterial({ color: '#0b2226', roughness: .8 })), 'pip-lash');
-  for (const side of [1, -1]) {
-    const white = gearMeshes.flatMap(o => points(o, (v, col, i) =>
-      v.z > .4 && v.y > 1.15 && v.x * side > .03 && col && min(col.getX(i), col.getY(i), col.getZ(i)) > .55));
-    if (white.length < 6) continue;
-    const box = new THREE.Box3().setFromPoints(white), c = box.getCenter(V()), h = box.getSize(V()).multiplyScalar(.5);
-    if (max(h.x, h.y, h.z) > .2) continue;                // not an eye
+  const lashGeo = new THREE.TorusGeometry(.97, .08, 6, 20, PI), lashMat = soft(tagged(bend(new THREE.MeshStandardMaterial({ color: '#0b2226', roughness: .8 })), 'pip-lash'));
+  for (const { c, h } of kit.eyes) {
     const r = max(h.y, h.z), pivot = new THREE.Group(), lid = new THREE.Mesh(lidGeo, lidMat);
     // lid hangs from the top of the eye, in model axes, then rides the head bone
     const holder = new THREE.Group(), inv = rest.head.q.clone().invert();
@@ -291,17 +329,11 @@ export function makePip(gltfScene, outfitScene) {
     lids.push(pivot);
   }
 
-  function setSkin(id) {
-    const s = SKINS.find(k => k.id === id) ?? SKINS[0];
-    uniforms.uBody.value.set(s.body); uniforms.uBelly.value.set(s.belly); uniforms.uStripe.value.set(s.stripe);
-    lidMat.color.set(s.body).multiplyScalar(.85);
-  }
-  setSkin(SKINS[0].id);
 
   // ---------------------------------------------------------------- outfits: rigid pieces handed to the bones while at rest
   const wardrobe = {}, capes = {};
   if (outfitScene) {
-    const cloth = makeSolid();
+    const cloth = soft(makeSolid());
     model.updateMatrixWorld(true);
     for (const source of [...outfitScene.children].sort((a, b) => a.name.localeCompare(b.name))) {
       const [era, part] = source.name.split('_'), link = /^cape(\d)$/.exec(part ?? ''), bone = bones[link ? 'chest' : part];
@@ -339,6 +371,7 @@ export function makePip(gltfScene, outfitScene) {
 
   // ---------------------------------------------------------------- animation state
   const weight = { idle: 1 }, clock = {}, tmp = new Float32Array(SIZE), out = new Float32Array(SIZE);
+  const dashPose = new Float32Array(SIZE), help = { R, HIP, LEG, setR, arms }; let dashK = 0, dashT = 0;
   let phase = 0, time = 0, lean = 0, leanV = 0, pitch = 0, squash = 0, squashV = 0, lastMode = 'idle', airVy = 0, nextBlink = 1.6, lidShut = 0;
   const sway = { x: 0, z: 0, vx: 0, vz: 0, y: .86, vy: 0 };
   const abs_ = Object.fromEntries(BONES.map(n => [n, new THREE.Quaternion()]));
@@ -376,7 +409,7 @@ export function makePip(gltfScene, outfitScene) {
     time += dt;
 
     // stride matches the footsteps: one step is 1.5 + .04 v metres (capped so it never blurs)
-    const moving = mode === 'idle' || mode === 'crash' ? 0 : 1;
+    const moving = mode === 'idle' || mode === 'crash' || mode === 'cheer' ? 0 : 1;
     const freq = min(speed / (2 * (1.5 + speed * .04)), 4.3);
     const duty = clamp((FRONT - BACK) * freq / max(speed, 1), .08, .4);
     if (moving) phase = (phase + freq * dt) % 1;
@@ -405,8 +438,26 @@ export function makePip(gltfScene, outfitScene) {
       for (let i = 0; i < SIZE; i++) out[i] += tmp[i] * w;
     }
 
+    // the boost move, over whatever else is going on
+    const dashing = pose.dash > 0 && mode !== 'crash' && mode !== 'cheer';
+    if (dashing && dashK < .01) dashT = 0;
+    dashT += dt; dashK += ((dashing ? 1 : 0) - dashK) * ease(dashing ? 14 : 9, dt); if (dashK < .004) dashK = 0;
+    if (dashK) {
+      dashPose.set(out); DASHES[kit.id](dashPose, help, dashT, time);
+      const k = dashK * (mode === 'duck' ? .35 : 1);     // a boosting runner still has to fit under things
+      for (let i = 0; i < SIZE; i++) out[i] += (dashPose[i] - out[i]) * k;
+    }
+    // an attack: pose.attack runs 1 -> 0, pose.side is +1 towards world +X, which is model -X
+    if (pose.attack > 0 && mode !== 'crash') {
+      const u = 1 - pose.attack, k = smooth(u / .1) * smooth((1 - u) / .12);
+      dashPose.set(out); ATTACKS[kit.id](dashPose, help, u, -(pose.side || 1));
+      const turn = kit.id === 'pip' ? R.hips + 1 : -1;     // Pip's full turn must not be unwound while blending out
+      for (let i = 0; i < SIZE; i++) out[i] += (dashPose[i] - out[i]) * (i === turn ? 1 : k);
+    }
+    swayU.uLit.value = dashK * (1.6 + sin(time * 31) * .5);
+
     // springs: lane lean, slope, squash, tail and antenna follow-through
-    const wantLean = mode === 'crash' || mode === 'idle' ? 0 : clamp(pose.lean ?? 0, -1, 1);
+    const wantLean = mode === 'crash' || mode === 'idle' || mode === 'cheer' ? 0 : clamp(pose.lean ?? 0, -1, 1);
     pitch += ((mode === 'crash' ? 0 : pose.pitch ?? 0) - pitch) * ease(12, dt);
     const hipY = rest.hips.p.y + out[HIP + 1] + (mode === 'air' ? clamp((pose.vy ?? 0) * .02, -.25, .25) : 0);
     for (let left = dt; left > 1e-6; left -= 1 / 120) {
@@ -462,7 +513,8 @@ export function makePip(gltfScene, outfitScene) {
   }
 
   update(0, { mode: 'idle', t: 0 });
-  return { root, update, setSkin, setOutfit, antennaTip };
+  const dress = () => { for (const era in wardrobe) for (const node of wardrobe[era]) node.visible = true; };     // everything at once, for the loading warm-up
+  return { id: kit.id, root, update, setOutfit, dress, fade(k) { uFade.value = k; }, antennaTip, tailTip, get dashTime() { return dashT; } };
 }
 
 // ------------------------------------------------------------------ pterosaurs
