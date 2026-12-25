@@ -288,7 +288,13 @@ export function makeLobby({ root, on, touch }) {
   }
   function showLink() { linkbox.value = link; linkbox.hidden = false; linkbox.focus(); linkbox.select(); }
   function copied() { set(copyBtn, 'Link copied'); clearTimeout(copyTimer); copyTimer = setTimeout(() => set(copyBtn, copyLabel), 1800); }
-  const clip = () => { try { navigator.clipboard.writeText(link).then(copied, showLink); } catch { showLink(); } };
+  // on a plain http address (a game hosted on the local network) browsers offer only the old way: copy what is selected
+  function oldCopy() {
+    const open = !linkbox.hidden; showLink(); linkbox.setSelectionRange(0, link.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch { /* the link stays on show, selected */ }
+    if (ok) { linkbox.blur(); linkbox.hidden = !open; copied(); }
+  }
+  const clip = () => { if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(link).then(copied, oldCopy); else oldCopy(); };
   function copy() {
     if (canShare) navigator.share({ title: 'Lost Signal', text: `Race me in Lost Signal, room ${roomCode}`, url: link }).catch(e => { if (e?.name !== 'AbortError') clip(); });
     else clip();
