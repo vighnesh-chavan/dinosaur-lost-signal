@@ -1,6 +1,7 @@
-"""Pip's outfits, one per era, modelled in his rest pose.  blender -b --factory-startup --python blender/outfits.py
+"""Outfits, one set per era for every dinosaur.  blender -b --factory-startup --python blender/outfits.py [-- species.. [pics]]
+No argument builds all six: assets/outfits.glb (Pip) and assets/outfits-<id>.glb.  'pics' adds contact sheets in shots/dinos-b/.
 Node names are <era>_<bone> (rigid on that bone) or <era>_cape1..3 (a jointed cape; the node origin is its hinge).
-creatures.glb is only read, to fit the clothes to the real head and neck."""
+The clothes are modelled on Pip, then re-fitted to the others by ray casting onto both bodies."""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *
 from mathutils import Matrix, Euler
@@ -8,12 +9,27 @@ from mathutils import Matrix, Euler
 V = lambda *a: np.array(a, float)
 rad = math.radians
 
-bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, 'assets', 'creatures.glb'))
-BODY = bpy.data.objects['pip']
-for m in list(BODY.modifiers): BODY.modifiers.remove(m)
-bpy.context.view_layer.update()
-_mw = BODY.matrix_world
-TREE = BVHTree.FromPolygons([_mw @ v.co for v in BODY.data.vertices], [list(p.vertices) for p in BODY.data.polygons])
+ORDER = ('pip', 'raptor', 'trex', 'trike', 'stego', 'para')
+ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+BODY = TREE = None
+
+
+def tree_of(objs):
+    V_, F = [], []
+    for o in objs:
+        base = len(V_); mw = o.matrix_world
+        V_ += [mw @ v.co for v in o.data.vertices]; F += [[base + i for i in p.vertices] for p in o.data.polygons]
+    return BVHTree.FromPolygons(V_, F)
+
+
+def load(file):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, 'assets', file))
+    new = [o for o in bpy.data.objects if o not in before]
+    for o in new:
+        for m in list(o.modifiers): o.modifiers.remove(m)
+    bpy.context.view_layer.update()
+    return {o.name: o for o in new}
 
 
 def surface(c, d, far=.5):
@@ -422,26 +438,241 @@ def dunes():
     return [('head', head), ('chest', [wrap])] + [('cape', cape('dunes', '#c99a5c', rust, '#8f5f35', 1.265, .015, .80, .23, .52, .03, .08))]
 
 
+# ================================================================ refit for the other dinosaurs
+# drop: parts (by name) that would hide what makes the species itself
+DROP = dict(
+    pip=(), trex=(),
+    raptor=('socket', 'feather', 'ridge', 'seam', 'button'),
+    trike=('peak', 'point', 'backband', 'backlight', 'lappet', 'hem'),
+    stego=('fin', 'lead', 'trail', 'tipl', 'slash', 'mount', 'cell'),
+    para=('socket', 'feather', 'ridge', 'seam', 'button', 'visortop'))
+NO_CAPE = ('stego',)                                  # it would lie right over the plates
+ON_BACK = ('fin', 'lead', 'trail', 'tipl', 'slash', 'mount', 'cell')     # they rode on Pip's backpack
+AXIS_V = Vector(AXIS)
+NE1 = Vector((1, 0, 0)); NE2 = NE1.cross(AXIS_V).normalized()
+if NE2.y < 0: NE2 = -NE2
+NMID = Vector((0, -.42, 1.23))
+
+
+class Shell:
+    """radius of a body in (angle, height) coordinates, plus a smoothed copy used to move clothes from one body to another"""
+    def __init__(s, tree, na, us, ray):
+        s.tree, s.ray, s.na, s.us = tree, ray, na, us
+        R = np.array([[s.raw(2 * math.pi * i / na, u)[0] for u in us] for i in range(na)])
+        for op in (np.max, np.mean, np.mean):
+            stack = [np.roll(np.pad(R, ((0, 0), (1, 1)), 'edge'), k, 0)[:, 1 + j:1 + j + len(us)] for k in (-1, 0, 1) for j in (-1, 0, 1)]
+            R = op(np.stack(stack), 0)
+        s.R = R
+
+    def raw(s, a, u):
+        c, d, far = s.ray(a, u)
+        hit = s.tree.ray_cast(c, d, 2.0)
+        return (far, False) if hit[0] is None or hit[3] > far else (max(hit[3], .12), True)
+
+    def at(s, a, u):
+        x = (a / (2 * math.pi)) % 1 * s.na; i = int(x); fx = x - i
+        col = lambda k: np.interp(u, s.us, s.R[k % s.na])
+        return col(i) * (1 - fx) + col(i + 1) * fx
+
+
+def move(src, dst, a, u, r):
+    """new radius for a point that is r from the axis of the source body"""
+    new = r + dst.at(a, u) - src.at(a, u)
+    r0, hit0 = src.raw(a, u); r1, hit1 = dst.raw(a, u)
+    if hit0 and hit1 and r > r0 - .005: new = max(new, r1 + min(r - r0, .035))        # what was outside stays outside
+    return max(new, .05)
+
+
+def head_ray(hc):
+    c = Vector(hc)
+    def ray(az, el):
+        d = Vector(head_dir(az, el))
+        return c, d, .50 if d.z > .2 else .42 if d.z > -.2 else .32
+    return ray
+
+
+def neck_ray(a, h):
+    return NMID + AXIS_V * h, NE1 * math.cos(a) + NE2 * math.sin(a), .45
+
+
+def edit(o, fn):
+    """moves every vertex, in world space"""
+    loc = o.location
+    for v in o.data.vertices: v.co = Vector(fn(Vector(v.co) + loc)) - loc
+    o.data.update()
+
+
+def top_of(tree, y):
+    hit = tree.ray_cast(Vector((0, y, 1.56)), Vector((0, 0, -1)), 1.0)     # from below any crest
+    return 1.56 - hit[3] if hit[0] is not None else None
+
+
+FRILL_O, FRILL_BACK = Vector((0, -.485, 1.43)), Vector((0, math.cos(math.radians(31)), -math.sin(math.radians(31))))
+
+
+def through_frill(p):
+    """how far behind Tank's frill (dino_trike.py) a point is"""
+    return (p - FRILL_O).dot(FRILL_BACK) + .13 * (p.x / .55) ** 2
+
+
+class Fit:
+    def __init__(f, sid, pip_tree):
+        f.sid = sid
+        sp = load('dino-%s.glb' % sid)
+        f.body, f.gear = sp['body'], sp['gear']
+        eye = sp['mark_eyeL'].matrix_world.translation
+        f.hc = Vector((0, eye.y + .20, eye.z - .05))              # the middle of the skull, as Pip's HC is to his eyes
+        f.tree = tree_of([f.body]); f.back = tree_of([f.body, f.gear]); f.pip = pip_tree
+        els = np.linspace(-math.pi / 2, math.pi / 2, 25); hs = np.linspace(-.5, .25, 16)
+        f.head0, f.head1 = Shell(pip_tree, 48, els, head_ray(HC)), Shell(f.tree, 48, els, head_ray(f.hc))
+        f.neck0, f.neck1 = Shell(pip_tree, 40, hs, neck_ray), Shell(f.tree, 40, hs, neck_ray)
+        ys = np.linspace(-.15, .75, 19)
+        dz = np.array([(top_of(f.back, y) or 0) - (top_of(pip_tree, y) or 0) if top_of(f.back, y) and top_of(pip_tree, y) else 0 for y in ys])
+        dz = np.clip(dz, -.08, .25)
+        f.ys, f.dz = ys, np.array([dz[max(0, i - 2):i + 3].max() for i in range(len(dz))])
+    def head_point(f, p):
+        d = p - Vector(HC); r = d.length; d.normalize()
+        az, el = math.atan2(d.x, -d.y), math.asin(max(-1, min(1, d.z)))
+        q = f.hc + d * move(f.head0, f.head1, az, el, r)
+        if f.sid == 'trike':                                      # nothing may pass through the frill
+            over = through_frill(q) + .06
+            if over > 0 and q.z > 1.2: q -= FRILL_BACK * over
+        return q
+
+    def neck_point(f, p):
+        q = p - NMID; h = q.dot(AXIS_V); d = q - AXIS_V * h; r = d.length; d.normalize()
+        a = math.atan2(d.dot(NE2), d.dot(NE1))
+        return NMID + AXIS_V * h + d * move(f.neck0, f.neck1, a, h, r)
+
+    def on_back(f, p):
+        return p + Vector((0, 0, (top_of(f.back, -.02) or 1.2) - (top_of(f.pip, -.02) or 1.14) - .02))
+
+    def cape_point(f, p):
+        if f.sid == 'trike': p = Vector((p.x * .82, p.y * .9, p.z))        # a shorter cape, so the saddle still shows
+        return p + Vector((0, 0, float(np.interp(p.y, f.ys, f.dz)) + (.015 if p.y > .02 else 0)))
+
+    def parts(f, era, bone, parts):
+        base = lambda o: o.name.split('.')[0]
+        if bone == 'cape':
+            if f.sid in NO_CAPE: return drop(parts)
+            for o in parts:
+                edit(o, f.cape_point)
+            return parts
+        keep = []
+        for o in parts:
+            n = base(o)
+            if n.startswith(DROP[f.sid]): drop([o]); continue
+            if bone == 'head':
+                if n in ('socket', 'feather') and f.sid == 'trike':           # a short upright plume clears the frill
+                    root = Vector(head_point(0, rad(84), .07))
+                    edit(o, lambda p: root + Vector(((p - root).x * .7, (p - root).y * .28, (p - root).z * .55)))
+                edit(o, f.head_point)                # horns and crests simply poke through the cloth
+            elif n.startswith(ON_BACK): edit(o, f.on_back)
+            else: edit(o, f.neck_point)
+            lighten(o); keep.append(o)
+        if era == 'future' and bone == 'chest' and f.sid not in NO_CAPE:      # something for the fins to sit on
+            z = top_of(f.back, -.02) or 1.2
+            keep.append(ball('pod', (0, -.01, z - .01), (.20, .13, .065), hexc('#2b3150'), 14, 8))
+            keep.append(ball('podlight', (0, .03, z + .045), (.06, .05, .022), glow(hexc('#2ef2ff'), .8), 8, 5))
+        return keep
+
+
+# painted per face: merging faces would tear their stripes and hems, so these are never thinned
+PAINTED = ('cloth', 'collar', 'mantle', 'wrap', 'dome', 'hood', 'cap', 'lappet', 'kerchief', 'fin', 'brim', 'crown', 'peak')
+
+
+def lighten(o):
+    """the game holds six of these files: thin the round one-colour parts"""
+    if o.name.split('.')[0].startswith(PAINTED) or len(o.data.polygons) < 24: return
+    m = o.modifiers.new('d', 'DECIMATE'); m.ratio = .4; bpy.context.view_layer.objects.active = o
+    bpy.ops.object.modifier_apply(modifier='d')
+
+
+def drop(objs):
+    for o in objs: bpy.data.objects.remove(o)
+    return []
+
+
+# ================================================================ contact sheets
+def look_material(name):
+    m = bpy.data.materials.new('look_' + name); m.use_nodes = True
+    nt = m.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    a = nt.nodes.new('ShaderNodeVertexColor'); a.layer_name = name
+    nt.links.new(a.outputs['Color'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .85
+    return m
+
+
+def pictures(sid, body, gear, nodes):
+    colours = dict(pip=('#1fae9f', '#ffe6b0', '#0d5f6e'), raptor=('#ee6a3a', '#ffdfae', '#8e2338'), trex=('#c8434a', '#ffe0b8', '#5e1a35'),
+                   trike=('#5b7be0', '#e6ecff', '#2b2f7d'), stego=('#74b04a', '#f7efb5', '#2f6a3a'), para=('#e8a93a', '#fff3cf', '#a13f6b'))[sid]
+    at = body.data.color_attributes[0]
+    c = np.empty(len(at.data) * 4, np.float32); at.data.foreach_get('color', c); c = c.reshape(-1, 4)
+    base, belly, stripe = (hexc(h) for h in colours)
+    c[:, :3] = mix(mix(base, belly, c[:, 0]), stripe, c[:, 1]) * c[:, 2:3]; at.data.foreach_set('color', c.ravel())
+    shown = [body, gear] + nodes
+    for o in shown:
+        o.data.materials.clear(); o.data.materials.append(look_material(o.data.color_attributes[0].name))
+    os.makedirs(os.path.join(ROOT, 'shots', 'dinos-b'), exist_ok=True)
+    tiles = []
+    for era in ERAS:
+        worn = [o for o in nodes if o.name.startswith(era + '_')]
+        for n, cam in (('b', (.9, 4.7, 3.0)), ('f', (-1.7, -4.5, 2.1))):
+            file = 'dinos-b/_%s_%s%s.png' % (sid, era, n)
+            preview([body, gear] + worn, file, cam, (0, 0, 1.12), (400, 420), 66)
+            tiles.append(os.path.join(ROOT, 'shots', file))
+    ims = []
+    for p in tiles:
+        im = bpy.data.images.load(p); w, h = im.size
+        a = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(a); ims.append(a.reshape(h, w, 4)); bpy.data.images.remove(im); os.remove(p)
+    S = np.concatenate([np.concatenate(ims[i:i + 4], 1) for i in (8, 4, 0)], 0)
+    out = bpy.data.images.new('sheet', S.shape[1], S.shape[0], alpha=True); out.pixels.foreach_set(S.ravel())
+    out.filepath_raw = os.path.join(ROOT, 'shots', 'dinos-b', 'outfits_%s.png' % sid); out.file_format = 'PNG'; out.save()
+
+
 # ================================================================ assemble
-out = []
-for era, fn in (('ancient', ancient), ('medieval', medieval), ('frontier', frontier), ('modern', modern), ('future', future), ('dunes', dunes)):
-    nodes = []
-    for bone, parts in fn():
-        if bone == 'cape': nodes += parts
-        else: nodes.append(join('%s_%s' % (era, bone), parts))
-    ao(nodes, dist=.14, strength=.5, ground=False, rays=20)
-    tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in nodes)
-    top = max((o.matrix_world @ v.co).z for o in nodes for v in o.data.vertices)
-    print('OUTFIT', era, tris, 'tris, top', round(top, 3))
-    for o in nodes:                                       # nothing worn on the head may sink into the skin
-        if not o.name.endswith('_head'): continue
-        pts = [np.array(o.matrix_world @ v.co) for v in o.data.vertices] + [np.array(o.matrix_world @ p.center) for p in o.data.polygons]
-        deep = []
-        for q in pts:
-            d = q - HC; n = np.linalg.norm(d)
-            if d[2] / n > .45:                            # crown and brow: the region a ray from the middle measures fairly
-                gap = n - surface(HC, d, 2.0)
-                if gap < 0 and gap > -.08: deep.append(gap)
-        print('SINK', era, len(deep), 'of', len(pts), 'worst', round(float(min(deep, default=0)), 3))
-    out += nodes
-export('outfits.glb', out)
+ERAS = {'ancient': ancient, 'medieval': medieval, 'frontier': frontier, 'modern': modern, 'future': future, 'dunes': dunes}
+
+
+def build(sid):
+    global BODY, TREE
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    pip = load('creatures.glb')
+    BODY = pip['pip']; TREE = tree_of([BODY])
+    made = [(era, fn()) for era, fn in ERAS.items()]
+    fit = Fit(sid, TREE) if sid != 'pip' else None
+    out = []
+    for era, groups in made:
+        nodes = []
+        for bone, parts in groups:
+            if fit: parts = fit.parts(era, bone, parts)
+            if bone == 'cape': nodes += parts
+            elif parts: nodes.append(join('%s_%s' % (era, bone), parts))
+        ao(nodes, dist=.14, strength=.5, ground=False, rays=20)
+        tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in nodes)
+        top = max((o.matrix_world @ v.co).z for o in nodes for v in o.data.vertices)
+        print('OUTFIT', sid, era, tris, 'tris, top', round(top, 3))
+        hc, tree = (fit.hc, fit.tree) if fit else (Vector(HC), TREE)
+        for o in nodes:                                       # nothing worn on the head may sink into the skin
+            if not o.name.endswith('_head'): continue
+            pts = [o.matrix_world @ v.co for v in o.data.vertices] + [o.matrix_world @ p.center for p in o.data.polygons]
+            deep = []
+            for q in pts:
+                d = q - hc; n = d.length
+                if d.z / n > .45:                             # crown and brow: the region a ray from the middle measures fairly
+                    hit = tree.ray_cast(hc, d.normalized(), 2.0)
+                    gap = n - (hit[3] if hit[0] is not None else 2.0)
+                    if gap < 0 and gap > -.08: deep.append(gap)
+            print('SINK', sid, era, len(deep), 'of', len(pts), 'worst', round(float(min(deep, default=0)), 3))
+        out += nodes
+    file = 'outfits.glb' if sid == 'pip' else 'outfits-%s.glb' % sid
+    export(file, out)
+    if 'pics' in ARGS:
+        pictures(sid, fit.body if fit else BODY, fit.gear if fit else pip['pipgear'], out)
+
+
+missing = []
+for sid in [a for a in ARGS if a in ORDER] or ORDER:
+    if sid != 'pip' and not os.path.exists(os.path.join(ROOT, 'assets', 'dino-%s.glb' % sid)):
+        print('MISSING assets/dino-%s.glb: no outfits for %s' % (sid, sid)); missing.append(sid); continue
+    build(sid)
+print('OUTFITS done', 'missing: %s' % missing if missing else '')
