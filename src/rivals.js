@@ -5,10 +5,10 @@ import { LANE_W } from './course.js';
 import { makeRunner } from './pip.js';
 import { makeBoost } from './boost.js';
 import { SEAT_COLOURS } from './species.js';
-import { RACE } from './race.js';
+import { RACE, gridX } from './race.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ease = (rate, dt) => 1 - Math.exp(-rate * dt);
-const NEAR = 2.4, SPREAD = [-.42, .42, -.2, .2, -.6, .6];         // side steps, so runners at the same spot do not melt together
+const NEAR = 2.4, SPREAD = [-.8, .8, -.45, .45, -1, 1];         // side steps, so runners at the same spot do not melt together
 
 function makeTag(name, colour) {
   const c = document.createElement('canvas'), W = c.width = 512, H = c.height = 112, g = c.getContext('2d');
@@ -25,7 +25,7 @@ function makeTag(name, colour) {
 }
 
 export function makeRivals(scene, kits, dust) {
-  const actors = new Map(), pool = [];                            // pool: finished dinosaurs, reused by species
+  const placed = [], actors = new Map(), pool = [];                            // pool: finished dinosaurs, reused by species
   function take(dino) {
     const i = pool.findIndex(a => a.dino === dino); if (i >= 0) return pool.splice(i, 1)[0];
     const root = new THREE.Group(), runner = makeRunner(kits[dino], { fades: true }); runner.root.rotation.y = Math.PI; root.add(runner.root); scene.add(root);
@@ -42,15 +42,16 @@ export function makeRivals(scene, kits, dust) {
     outfit(id) { for (const a of actors.values()) a.runner.setOutfit(id); },
     clear() { this.set([]); },
     /** you: { dist, x }. from, to: the stretch of course whose era is on screen. */
-    update(dt, clock, you, list, from, to, camera, scroll) {
+    update(dt, clock, you, list, line, from, to, camera, scroll) {
+      placed.length = 0;
       for (const r of list) {
         const a = actors.get(r.id); if (!a) continue;
         const z = you.dist - r.dist, on = !r.left && z < NEAR + 1 && z > -170 && r.dist >= from && r.dist < to;
         // solid when beside or ahead; see-through when right in front of you or slipping behind, so that hazards stay visible
-        const same = 1 - clamp((Math.abs(r.x - you.x) - .6) / 1.1, 0, 1), close = same * clamp((z + 11) / 5, 0, 1);
-        const want = !on || z > NEAR ? 0 : r.away ? .3 : 1 - .62 * close;
+        const same = 1 - clamp((Math.abs(r.x - you.x) - .6) / 1.1, 0, 1), close = line ? 0 : same * clamp((z + 11) / 4, 0, 1) * (z > -1.6 ? .45 : 1);
+        const want = !on || z > NEAR ? 0 : r.away ? .3 : 1 - .55 * close;
         a.fade += (want - a.fade) * ease(10, dt); a.root.visible = a.fade > .03; a.tag.visible = a.root.visible && z < 1.2; if (!a.root.visible) continue;
-        const near = 1 - clamp((Math.abs(z) - 1.5) / 3, 0, 1), x = r.x + SPREAD[a.seat] * near * same;
+        const near = 1 - clamp((Math.abs(z) - 1.5) / 3, 0, 1), x = r.x + (gridX(a.seat) - r.x) * line + SPREAD[a.seat] * near * same * (1 - line);
         a.root.position.set(x, r.y, z); a.runner.fade(a.fade);
         const mode = r.mode === 'dash' ? 'run' : r.mode; if (mode !== a.pose.mode) { a.pose.mode = mode; a.pose.t = 0; } else a.pose.t += dt;
         a.pose.speed = Math.max(r.speed, 4); a.pose.vy = r.vy; a.pose.lean = clamp((r.lane * LANE_W - r.x) / LANE_W, -1, 1); a.pose.dash = r.dash; a.pose.pitch = 0;
@@ -61,7 +62,9 @@ export function makeRivals(scene, kits, dust) {
         const tip = a.boost.update(dt, clock, r.dash > 0, a.runner);
         if (tip && r.dash > 0 && z > -60 && Math.random() < dt * 26) dust.sparkle(tip.x, tip.y, tip.z, a.boost.tone[0], 2);
         const far = Math.max(4, camera.position.z - z), size = clamp(far * .115, 1.25, 5.2);
-        a.tag.position.set(x, r.y + 2.2 + size * .13, z); a.tag.quaternion.copy(camera.quaternion); a.tag.scale.setScalar(size); a.tag.material.opacity = Math.min(1, a.fade * 1.5) * clamp((170 + z) / 40, 0, 1);
+        let lift = 0; for (const p of placed) if (Math.abs(p.x - x) < 1.3 && Math.abs(p.z - z) < 5) lift = Math.max(lift, p.lift + size * .2);
+        placed.push({ x, z, lift });                                                  // tags in a crowd stack up instead of covering each other
+        a.tag.position.set(x, r.y + 2.2 + size * .13 + lift, z); a.tag.quaternion.copy(camera.quaternion); a.tag.scale.setScalar(size); a.tag.material.opacity = Math.min(1, a.fade * 1.5) * clamp((170 + z) / 40, 0, 1);
       }
     },
     /** one of each on screen while loading, so nothing is compiled or uploaded during a race */

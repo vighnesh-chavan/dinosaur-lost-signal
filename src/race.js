@@ -6,6 +6,10 @@ const STREAK = .08, STREAK_EGGS = 40, CHASE = .06, CHASE_FAR = 160, DASH = .24, 
 
 export const newRace = () => ({ finish: RACE.finish, meter: 0, dash: 0, down: 0, slow: 0, gap: 0, done: null, attack: 0, cool: 0, safe: 0 });
 
+/** where each seat lines up: six abreast to look at, in the nearest lane for the rules */
+export const gridX = seat => (seat - 2.5) * 1.3;
+export const startLane = seat => (seat < 2 ? -1 : seat < 4 ? 0 : 1);
+
 const down = (t, dt) => (t > dt ? t - dt : 0);
 const say = (G, type, more) => G.events.push({ type, ...more });
 

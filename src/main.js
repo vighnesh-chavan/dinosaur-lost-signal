@@ -35,7 +35,7 @@ import { ERA_LEN, eraAt } from './timeline.js';
 import { makeRift, makeStrike } from './moments.js';
 import { makeKit, makeRunner, makePtero } from './pip.js';
 import { SPECIES, speciesId, SEAT_COLOURS } from './species.js';
-import { RACE, target, struck } from './race.js';
+import { RACE, target, struck, gridX, startLane } from './race.js';
 import { makeBoost, boltShape } from './boost.js';
 import { makeRivals } from './rivals.js';
 import { makeNet } from './net.js';
@@ -47,7 +47,7 @@ import { makeAudio } from './audio.js';
 const query = new URLSearchParams(location.search), AUTO = query.has('auto');
 const LITE = matchMedia('(hover: none) and (pointer: coarse)').matches, CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PTERO = 1.12, VIEW = 200, TAKE = new Set(Object.keys(KINDS).filter(k => KINDS[k].act === 'take'));
-const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = (rate, dt) => 1 - Math.exp(-rate * dt), smooth01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 // ---------------------------------------------------------------- saves
 const KEY = 'lost-signal', save = { best: 0, dino: 'pip', name: '' };
@@ -181,14 +181,14 @@ const HEAR = {
     else if (by === race.me.id) { audio.play('landed'); shake = Math.max(shake, .35); ui.toast(`You hit ${nameOf(to)}!`); }
     const a = rivals.actors.get(to); if (a) dust.sparkle(a.root.position.x, a.root.position.y + 1.2, a.root.position.z, '#fff1c4', 22);
   },
-  finished(f) { board = board.filter(b => b.id !== f.id).concat(f); if (race && f.id !== race.me.id) ui.toast(`${nameOf(f.id)} is home`); },
+  finished(f) { const news = !board.some(b => b.id === f.id); board = board.filter(b => b.id !== f.id).concat(f); if (news && mode === 'play' && race && f.id !== race.me.id) ui.toast(`${nameOf(f.id)} is home`); },
   over(d) { if (!race) return; race.over = true; race.board = d.board; if (mode === 'play') toPodium(); else showPodium(); },
   lost() { ui.toast('Connection lost, trying again'); }, back() { ui.toast('Back online'); },
   closed(e) { busy = false; if (mode === 'menu') return; on.home(); on.friends(); showFriends(e?.text ?? 'The room has closed.'); },
 };
 function beginRace({ seed, goAt, players }) {
   const me = players.find(p => p.id === net.room.you); if (!me) return;
-  clearCourse(); G = newGame(seed, { race: true }); world.setSeed(seed); G.lane = me.seat % 3 - 1; G.x = G.lane * LANE_W; board = [];
+  clearCourse(); G = newGame(seed, { race: true }); world.setSeed(seed); G.lane = startLane(me.seat); G.x = G.lane * LANE_W; board = [];
   race = { goAt, players, me, t: net.time() - goAt, sim: 0, side: 1, count: null, over: false, board: null };
   prev = { dist: 0, x: G.x, y: 0 }; lastDist = 0; choose(me.dino); rivals.set(players.filter(p => p !== me), 'dino'); enterEra(eraAt(0), false);
   acc = 0; slow = 1; hit = 0; shake = 0; input.clear(); setMode('play'); ui.show('race'); audio.unlock();
@@ -223,10 +223,10 @@ function raceFrame(dt, dist, x, y, want, E, scroll) {
   r.gap = Math.min(lead, r.finish) - G.dist; if (r.done !== null) place = board.find(b => b.id === race.me.id)?.place ?? place;
   if (r.done === null) race.place = place; else place = board.find(b => b.id === race.me.id)?.place ?? race.place;
   Object.assign(state, { dist: G.dist, speed: G.speed, x: G.x, y: G.y, vy: G.vy, lane: G.lane, mode: want, dash: r.dash, attack: r.attack, side: race.side, grace: r.done === null ? G.grace : 0, lives: G.lives }); net.send(state);
-  rivals.update(dt, clock, { dist, x }, all, E.start, E.start + ERA_LEN, camera, scroll);
+  rivals.update(dt, clock, { dist, x }, all, race.t < 1.4 ? 1 - smooth01(race.t / 1.4) : 0, E.start, E.start + ERA_LEN, camera, scroll);
   if (mode === 'play') {
     const runners = all.filter(o => !o.left).map(o => ({ id: o.id, name: o.name, seat: o.seat, you: false, dist: o.dist, done: !!o.done, left: false })); runners.push({ id: race.me.id, name: race.me.name, seat: race.me.seat, you: true, dist: G.dist, done: r.done !== null, left: false });
-    ui.race({ place, of, time: r.done === null ? Math.max(0, race.t) : r.done, meter: r.meter, dash: r.dash, attack: 1 - r.cool / RACE.cool, near: !r.cool && !!inReach(), lives: G.lives, streak: G.combo, speed: G.speed, down: r.down, power: G.power, finish: r.finish, runners });
+    ui.race({ place, of, time: r.done === null ? Math.max(0, race.t) : r.done, meter: r.meter, dash: r.dash, attack: 1 - r.cool / RACE.cool, near: !r.cool && !!inReach(), lives: G.lives, streak: G.combo, speed: race.t < 0 ? 0 : G.speed, down: r.down, power: G.power, finish: r.finish, runners });
     if (r.done !== null && G.t - r.done > 3) toPodium();
   } else if (mode === 'podium' && !race.over && clock - (race.shown ?? 0) > .5) { race.shown = clock; showPodium(); }
 }
@@ -281,7 +281,8 @@ function frame(dt) {
   clock += dt; modeT += dt;
   const still = mode === 'pause'; if (still) dt = 0;
   slow += (1 - slow) * ease(1.6, dt); const wasDist = lastDist; simulate(dt * (G.alive ? 1 : slow));
-  const k = G.alive && (mode === 'play' || mode === 'pause' || race) ? acc / DT : 1, dist = lerp(prev.dist, G.dist, k), x = lerp(prev.x, G.x, k), y = lerp(prev.y, G.y, k);
+  const k = G.alive && (mode === 'play' || mode === 'pause' || race) ? acc / DT : 1, dist = lerp(prev.dist, G.dist, k), y = lerp(prev.y, G.y, k);
+  let x = lerp(prev.x, G.x, k); const line = race && race.t < 1.4 ? 1 - smooth01(race.t / 1.4) : 0; if (line) x += (gridX(race.me.seat) - x) * line;      // from the starting line into the lane
   const scroll = Math.max(0, dist - wasDist); lastDist = dist;
   if (mode === 'play' && !G.alive && !crashT) crashT = clock; if (G.alive) crashT = 0;
   if (crashT && mode === 'play' && clock - crashT > 1.25) finish();
@@ -313,7 +314,7 @@ function frame(dt) {
 
   // camera
   const wide = camera.aspect < 1 ? 1.45 : 1, fast = clamp((G.speed - 13) / 21, 0, 1.25), standing = mode === 'menu' || mode === 'friends' || mode === 'room';
-  if (standing) { const a = Math.sin(clock * .25) * .35 + .55; wantEye.set(Math.sin(a) * 4.7 * wide, 1.75, -Math.cos(a) * 4.7 * wide); wantAim.set(0, camera.aspect < 1 ? .75 : .95, 0); }
+  if (standing) { const a = Math.sin(clock * .25) * .35 + .55; wantEye.set(Math.sin(a) * 4.7 * wide, 1.75, -Math.cos(a) * 4.7 * wide); wantAim.set(0, camera.aspect < 1 ? .75 : .95, 0); if (mode !== 'menu' && camera.aspect > 1.2) wantAim.x -= mode === 'room' ? 3.7 : 3.1; }     // the dinosaur stands beside the card
   else {
     camY += (y * (G.grounded ? .85 : .4) - camY) * ease(6, dt);
     wantEye.set(x * .72, 3.55 + camY + (wide - 1) * 1.8, (6.1 + fast * .5) * wide); wantAim.set(x * .8, 1.35 + camY * .9, -7);

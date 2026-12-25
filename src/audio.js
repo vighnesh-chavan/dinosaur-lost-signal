@@ -212,8 +212,140 @@ export function makeAudio() {
     if (!on && timer) { clearInterval(timer); timer = 0; }
   }
 
+  // noise or a tone chopped by a second oscillator: propeller blades, a crowd's roar, a wobbling head
+  function chop(src, t, dur, { rate, rateTo = rate, depth = .9, vol = .2, attack = .02, filter = 'lowpass', cut = 1200, cutTo, q = 1 }) {
+    const am = ctx.createGain(), lfo = ctx.createOscillator(), amt = ctx.createGain(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    am.gain.value = 1 - depth / 2; lfo.frequency.setValueAtTime(rate, t); lfo.frequency.exponentialRampToValueAtTime(rateTo, t + dur); amt.gain.value = depth / 2; lfo.connect(amt); amt.connect(am.gain);
+    f.type = filter; f.Q.value = q; f.frequency.setValueAtTime(cut, t); if (cutTo) f.frequency.exponentialRampToValueAtTime(cutTo, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.setValueAtTime(vol, t + Math.max(attack, dur * .6)); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    src.connect(f); f.connect(am); am.connect(g); g.connect(sfx);
+    src.onended = () => { for (const n of [src, f, am, g, lfo, amt]) n.disconnect(); };
+    src.start(t); lfo.start(t); src.stop(t + dur + .02); lfo.stop(t + dur + .02);
+  }
+  const wind = () => { const s = ctx.createBufferSource(); s.buffer = hiss; s.loop = true; return s; };
+  const buzz = (t, f, to, dur, type = 'sawtooth') => { const s = ctx.createOscillator(); s.type = type; s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(to, t + dur); return s; };
+  // a brass-ish blast: a stack of detuned saws through an opening filter
+  function horn(t, dur, f, to, stack, vol, cut = 2600, send = false) {
+    for (const [mult, detune, level] of stack) {
+      const s = buzz(t, f * mult, to * mult, dur * .4); s.detune.value = detune;
+      voice(s, t, dur, { vol: vol * level, attack: .025, filter: 'lowpass', cut: 500, cutTo: cut, q: 5, send }); s.start(t); s.stop(t + dur + .02);
+    }
+  }
+
+  // ---- the six tail boosts
+  const DASH = {
+    // a little propeller spinning up
+    pip(t) {
+      chop(buzz(t, 90, 190, 1.3), t, 1.3, { rate: 16, rateTo: 46, vol: .22, cut: 900, cutTo: 2600 });
+      chop(wind(), t, 1.3, { rate: 16, rateTo: 46, vol: .26, filter: 'bandpass', cut: 700, cutTo: 2200, q: 1.5 });
+      tone(t + .05, 500, .7, { type: 'triangle', slide: 1400, vol: .06, attack: .3 });
+    },
+    // three quick cuts through the air, each higher than the last
+    raptor(t) {
+      [0, .14, .28].forEach((d, k) => {
+        noise(t + d, .2, { cut: 500 + k * 250, cutTo: 4200 + k * 900, q: 1.6, vol: .8, attack: .07 });
+        tone(t + d + .05, 900 + k * 260, .1, { type: 'triangle', slide: 1900 + k * 400, vol: .16 });
+      });
+    },
+    // the tail comes down and the ground answers
+    trex(t) {
+      noise(t, .09, { filter: 'highpass', cut: 1500, vol: .22 });
+      tone(t, 140, .5, { slide: 34, vol: .6 }); noise(t, .45, { filter: 'lowpass', cut: 1400, cutTo: 110, vol: .45 });
+      tone(t + .16, 70, 1.3, { slide: 24, vol: .55, attack: .02 }); noise(t + .16, 1.2, { filter: 'lowpass', cut: 420, cutTo: 60, q: 2, vol: .45, attack: .03 });
+    },
+    // hooves in threes, getting faster, with a snort to lead
+    trike(t) {
+      noise(t, .22, { cut: 900, cutTo: 300, q: 2, vol: .25, attack: .03 });
+      let at = t + .1;
+      for (let k = 0; k < 4; k++) {
+        const gap = .085 - k * .011;
+        [0, 1, 2].forEach(n => { tone(at + n * gap, n === 2 ? 150 : 210, .11, { slide: 55, vol: n === 2 ? .48 : .3 }); noise(at + n * gap, .05, { cut: 1300, q: 1.5, vol: .16 }); });
+        at += gap * 3 + .05;
+      }
+      tone(t + .1, 70, 1.1, { type: 'sawtooth', slide: 150, filter: 'lowpass', cut: 420, vol: .13, attack: .5 });
+    },
+    // fuses lit: a roar and a shower of crackles
+    stego(t) {
+      noise(t, 1.35, { filter: 'lowpass', cut: 500, cutTo: 3200, vol: .36, attack: .15 });
+      noise(t, 1.2, { filter: 'highpass', cut: 3800, vol: .09, attack: .1 });
+      for (let k = 0; k < 34; k++) noise(t + .04 + k * .033 + Math.random() * .025, .022, { cut: 1500 + Math.random() * 5200, q: 2, vol: .4 + Math.random() * .4, attack: .001 });
+      tone(t, 90, 1.1, { type: 'sawtooth', slide: 320, filter: 'lowpass', cut: 700, vol: .12, attack: .2 });
+    },
+    // bwaa-BAAAMP
+    para(t) {
+      const stack = [[1, 0, 1], [1.5, 6, .5], [2, -9, .4], [.5, 4, .7]];
+      horn(t, .2, 165, 185, stack, .22, 2600, true); horn(t + .24, .9, 175, 233, stack, .23, 2600, true);
+    },
+  };
+
+  // ---- the six attacks, short and cartoonish
+  const ATTACK = {
+    // a whirl of the tail, then a wet-towel snap
+    pip(t) {
+      chop(wind(), t, .22, { rate: 24, rateTo: 40, vol: .28, filter: 'bandpass', cut: 500, cutTo: 2600, q: 2 });
+      noise(t + .22, .06, { filter: 'highpass', cut: 2200, vol: .6, attack: .001 }); tone(t + .22, 1500, .09, { type: 'square', slide: 200, filter: 'lowpass', cut: 4000, vol: .2 });
+    },
+    // two screeching swipes
+    raptor(t) {
+      [0, .17].forEach((d, k) => {
+        tone(t + d, 1500 + k * 300, .14, { type: 'sawtooth', slide: 3100 + k * 400, filter: 'bandpass', cut: 2600, q: 1.2, vol: .42, attack: .02 });
+        noise(t + d, .13, { cut: 1800, cutTo: 6500, q: 1.6, vol: .55, attack: .03 });
+      });
+    },
+    // jaws shut: CHOMP
+    trex(t) {
+      tone(t, 190, .14, { type: 'sawtooth', slide: 320, filter: 'lowpass', cut: 900, vol: .16, attack: .06 });
+      for (const d of [.14, .165]) noise(t + d, .045, { cut: 2100, q: 2, vol: .5, attack: .001 });
+      tone(t + .14, 240, .28, { slide: 45, vol: .65 }); noise(t + .15, .2, { filter: 'lowpass', cut: 700, cutTo: 150, vol: .35 });
+    },
+    // a grunt, then wood on wood
+    trike(t) {
+      tone(t, 120, .2, { type: 'sawtooth', slide: 75, filter: 'bandpass', cut: 500, cutTo: 300, q: 2, vol: .6, attack: .03 });
+      for (const [d, f] of [[.18, 420], [.27, 330]]) { tone(t + d, f, .09, { type: 'triangle', slide: f * .9, vol: .45, attack: .001 }); tone(t + d, f * 2.6, .04, { vol: .15, attack: .001 }); noise(t + d, .02, { cut: 1600, q: 2, vol: .3, attack: .001 }); }
+    },
+    // something very heavy going past
+    stego(t) {
+      noise(t, .55, { filter: 'lowpass', cut: 180, cutTo: 1700, q: 3, vol: .6, attack: .3 });
+      noise(t + .25, .3, { cut: 1100, cutTo: 250, q: 2, vol: .3, attack: .05 }); tone(t, 55, .6, { slide: 130, vol: .3, attack: .3 });
+    },
+    // a short, rude honk
+    para(t) {
+      horn(t, .12, 260, 250, [[1, 0, 1], [1.06, 20, .8]], .2, 1800);
+      horn(t + .14, .3, 230, 150, [[1, 0, 1], [1.06, 30, .8], [.5, 0, .7]], .24, 1500);
+    },
+  };
+
   // ---- effects
   const fx = {
+    dash(t, dino) { (Object.hasOwn(DASH, dino) ? DASH[dino] : DASH.pip)(t); },
+    attack(t, dino) { (Object.hasOwn(ATTACK, dino) ? ATTACK[dino] : ATTACK.pip)(t); },
+    // you were hit: a hollow bonk and a wobbling head
+    struck(t) {
+      tone(t, 520, .18, { slide: 140, vol: .5, attack: .001 }); tone(t, 830, .06, { type: 'triangle', vol: .25, attack: .001 }); noise(t, .08, { filter: 'lowpass', cut: 900, vol: .35 });
+      chop(buzz(t + .1, 420, 170, .7, 'triangle'), t + .1, .7, { rate: 13, rateTo: 7, depth: 1, vol: .26, cut: 3000 });
+    },
+    // your hit landed: thwack, with a little reward on top
+    landed(t) {
+      noise(t, .1, { filter: 'highpass', cut: 1200, vol: .85, attack: .001 }); tone(t, 210, .28, { slide: 60, vol: .95, attack: .001 });
+      tone(t + .07, hz(86), .12, { type: 'triangle', vol: .28 }); tone(t + .13, hz(93), .25, { type: 'triangle', vol: .28 });
+    },
+    dashready(t) { [81, 86, 88, 93].forEach((n, k) => tone(t + k * .05, hz(n), .2, { type: 'triangle', vol: .17 })); tone(t + .2, hz(98), .35, { vol: .08, send: true }); },
+    dashend(t) { noise(t, .35, { cut: 2600, cutTo: 300, q: .8, vol: .5, attack: .04 }); tone(t, 520, .25, { type: 'triangle', slide: 240, vol: .24 }); },
+    downed(t) { [69, 65, 62, 57].forEach((n, k) => tone(t + k * .15, hz(n), .3, { type: 'square', filter: 'lowpass', cut: 1400, vol: .12, slide: hz(n - 1) })); tone(t + .6, 110, .6, { slide: 40, vol: .35 }); },
+    back(t) { [62, 69, 74, 81].forEach((n, k) => tone(t + k * .06, hz(n), .18, { type: 'triangle', vol: .17 })); noise(t, .35, { cut: 500, cutTo: 3500, vol: .1, attack: .2 }); },
+    finish(t) {
+      [[0, 74], [.12, 74], [.24, 74], [.38, 81], [.62, 78], [.76, 81], [.9, 86]].forEach(([d, n], k) => {
+        tone(t + d, hz(n), k === 6 ? .9 : .16, { type: 'square', filter: 'lowpass', cut: 2800, vol: .13, send: k === 6 }); tone(t + d, hz(n - 12), k === 6 ? .9 : .16, { type: 'triangle', vol: .14 });
+      });
+    },
+    count(t) { tone(t, hz(69), .22, { type: 'square', filter: 'lowpass', cut: 2000, vol: .34 }); tone(t, hz(57), .2, { type: 'triangle', vol: .34 }); },
+    go(t) { for (const n of [74, 81, 86]) tone(t, hz(n), .6, { type: 'square', filter: 'lowpass', cut: 3200, vol: .18, send: true }); noise(t, .5, { cut: 600, cutTo: 4000, vol: .2, attack: .12 }); },
+    // the crowd by the podium: roar, claps and two whistles
+    cheer(t) {
+      for (const [cut, rate, vol] of [[700, 7, .22], [1200, 5.3, .19], [2300, 8.7, .1]]) chop(wind(), t, 2.6, { rate, depth: .5, vol, attack: .45, filter: 'bandpass', cut, cutTo: cut * 1.25, q: 1.1 });
+      for (let k = 0; k < 40; k++) noise(t + .1 + Math.random() * 2, .045, { cut: 1100 + Math.random() * 1600, q: 1.5, vol: .1 + Math.random() * .12, attack: .001 });
+      tone(t + .3, 1600, .35, { slide: 2500, vol: .05, attack: .1 }); tone(t + 1.1, 2400, .5, { slide: 1700, vol: .045, attack: .08 });
+    },
     jump(t) { tone(t, 260, .2, { type: 'square', slide: 620, filter: 'lowpass', cut: 1800, vol: .12 }); noise(t, .16, { cut: 700, cutTo: 2400, vol: .12 }); },
     land(t) { tone(t, 110, .14, { slide: 45, vol: .3 }); noise(t, .16, { filter: 'lowpass', cut: 900, cutTo: 200, vol: .3 }); },
     duck(t) { noise(t, .3, { cut: 2200, cutTo: 350, q: 1.4, vol: .22 }); },
@@ -293,7 +425,7 @@ export function makeAudio() {
     },
     play(name, detail) {
       if (!ctx || mute || ctx.state === 'closed' || !Object.hasOwn(fx, name)) return;
-      fx[name](ctx.currentTime + .005, typeof detail === 'string' ? detail : detail?.kind);
+      fx[name](ctx.currentTime + .005, typeof detail === 'string' ? detail : detail?.dino ?? detail?.kind);
     },
   };
 }

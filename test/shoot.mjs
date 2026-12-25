@@ -1,5 +1,5 @@
 // Drives a built page in headless Chrome and saves pictures. No server needed.
-//   node test/shoot.mjs <page.html[?query]> <out dir> <step>...
+//   node test/shoot.mjs <page.html[?query] or http address> <out dir> <step>...
 // steps: wait:<ms>  key:<Code>  down:<Code>  up:<Code>  js:<expression>  pic:<name>  swipe:<left|right|up|down>
 //        click:<selector or button text>  tap:<same>  reload:
 // env: W, H, DPR, PHONE=1. Exits 1 if the page threw or logged an error.
@@ -43,8 +43,8 @@ try {
   await cdp('Runtime.enable'); await cdp('Inspector.enable'); await cdp('Page.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: +(process.env.DPR ?? 1), mobile: phone });
   if (phone) await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
-  await cdp('Page.navigate', { url: pathToFileURL(resolve(file)).href + (query ? '?' + query : '') });
-  for (let i = 0; i < 200 && !await js('!!window.ready'); i++) await sleep(100);     // pages set window.ready = true
+  await cdp('Page.navigate', { url: (/^https?:/.test(file) ? file : pathToFileURL(resolve(file)).href) + (query ? '?' + query : '') });
+  for (let i = 0; i < 400 && !await js('!!window.ready'); i++) await sleep(100);     // pages set window.ready = true
   for (const s of steps) {
     const i = s.indexOf(':'), verb = s.slice(0, i), arg = s.slice(i + 1);
     if (verb === 'wait') await sleep(+arg);
@@ -52,7 +52,7 @@ try {
     else if (verb === 'down') await key('rawKeyDown', arg);
     else if (verb === 'up') await key('keyUp', arg);
     else if (verb === 'js') console.log(JSON.stringify(await js(arg)));
-    else if (verb === 'reload') { await cdp('Page.reload'); await sleep(400); for (let i = 0; i < 200 && !await js('!!window.ready'); i++) await sleep(100); }
+    else if (verb === 'reload') { await cdp('Page.reload'); await sleep(400); for (let i = 0; i < 400 && !await js('!!window.ready'); i++) await sleep(100); }
     else if (verb === 'click' || verb === 'tap') {
       const p = await js(`(()=>{const q=${JSON.stringify(arg)};let e=[...document.querySelectorAll('button')].find(b=>b.offsetParent&&(b.textContent+' '+(b.getAttribute('aria-label')??'')).toLowerCase().includes(q.toLowerCase()));if(!e)try{e=document.querySelector(q)}catch{};if(!e)return null;const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
       if (!p) { bad = 1; console.log('NO SUCH TARGET', arg); continue; }

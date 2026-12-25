@@ -11,7 +11,7 @@ const TONE = { pip: ['#7dfff0', '#ffffff'], raptor: ['#ffb27a', '#fff0d8'], trex
 function light(color, power = 1.5, soft = false) {
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { color: { value: new THREE.Color(color) }, k: { value: 0 }, power: { value: power }, soft: { value: soft ? 1 : 0 } },
     vertexShader: 'varying vec2 u;\nvoid main(){ u = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.);\n#include <project_vertex>\n}'.replace('vec4 mvPosition = modelViewMatrix * vec4(position, 1.);', 'vec3 transformed = position;'),
-    fragmentShader: 'varying vec2 u; uniform vec3 color; uniform float k, power, soft;\nvoid main(){ gl_FragColor = vec4(color * 1.6, pow(1. - u.y, power) * smoothstep(0., .08, u.y + .04) * mix(1., pow(1. - abs(u.x * 2. - 1.), 1.6), soft) * k); }' });
+    fragmentShader: 'varying vec2 u; uniform vec3 color; uniform float k, power, soft;\nvoid main(){ gl_FragColor = vec4(color * 1.6, pow(clamp(1. - u.y, 0., 1.), power) * smoothstep(0., .08, u.y + .04) * mix(1., pow(clamp(1. - abs(u.x * 2. - 1.), 0., 1.), 1.6), soft) * k); }' });
   return bend(m);
 }
 const geo = {

@@ -1,4 +1,6 @@
 // Menus, heads-up display, pause and game-over screens. Plain DOM over the canvas.
+// The friends, room, race and podium screens live in lobby.js and are mounted here, so callers see one `ui`.
+import { makeLobby, makePicker, el, HEART } from './lobby.js';
 import { ERA_IDS } from './timeline.js';
 import { LIVES, MAX_LIVES } from './physics.js';
 
@@ -16,14 +18,15 @@ const CAUSE = {
   ptero: 'A pterosaur dropped the call.',
 };
 const pad = n => String(Math.max(0, Math.floor(n))).padStart(6, '0');
-const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 
 const ICON = {
-  heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500C5.500 16 2.500 12.400 2.500 8.600 2.500 5.700 4.700 3.700 7.300 3.700c1.900 0 3.600 1 4.700 2.900 1.100-1.900 2.800-2.900 4.700-2.900 2.600 0 4.800 2 4.800 4.900 0 3.800-3 7.400-9.500 11.900Z"/><path class="shine" d="M6 9.200c0-1.300.8-2.200 1.900-2.400"/></svg>',
+  heart: HEART,
   egg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffc83d" stroke="#8a4b12" stroke-width="1.6" d="M12 2.5c4.2 0 7.5 6.6 7.5 11.4 0 4.6-3.3 7.6-7.5 7.6s-7.5-3-7.5-7.6C4.5 9.1 7.8 2.5 12 2.5Z"/><circle cx="9.5" cy="10" r="1.7" fill="#fff3c4"/><circle cx="14.5" cy="15" r="1.3" fill="#b8741a"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l13-7.500z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 5h4.500v14H6zM13.500 5H18v14h-4.500z"/></svg>',
   sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9h4l6-5v16l-6-5H3z"/><path class="wave" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" d="M16.500 8.500a5 5 0 0 1 0 7M19.500 5.500a9.500 9.500 0 0 1 0 13"/><path class="cross" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="m16 9 6 6m0-6-6 6"/></svg>',
+  friends: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="8" cy="7.500" r="4"/><path d="M1 20c0-4.500 3-7 7-7s7 2.500 7 7z"/><circle cx="17" cy="9" r="3.200"/><path d="M15.500 13.500c4.500-1 7.5 2 7.5 6.500h-6c0-2.800-.5-4.800-1.500-6.500z"/></g></svg>',
+  leave: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" d="M10 4H5v16h5M14 7.500 19 12l-5 4.500M19 12H9"/></svg>',
   signal: '<svg viewBox="0 0 28 24" aria-hidden="true"><g fill="currentColor"><rect x="1" y="17" width="5" height="6" rx="1.500"/><rect x="8.500" y="13" width="5" height="10" rx="1.500" opacity=".35"/><rect x="16" y="9" width="5" height="14" rx="1.500" opacity=".35"/></g><path stroke="#ff7a5c" stroke-width="3.200" stroke-linecap="round" d="m17 1 8 8m0-8-8 8" fill="none"/></svg>',
 };
 
@@ -35,11 +38,11 @@ loader.append(meter); document.body.append(loader);
 
 export function makeUI(on) {
   const touch = matchMedia('(hover: none) and (pointer: coarse)').matches;
-  const root = el('div'); root.id = 'ui'; document.body.append(root);
+  const root = el('div'); root.id = 'ui'; root.classList.toggle('touch', touch); document.body.append(root);
 
   const controls = touch
-    ? '<li><b>Swipe</b><span>side to side to change lane</span></li><li><b>Tap</b><span>or swipe up to jump</span></li><li><b>Swipe down</b><span>to duck</span></li>'
-    : '<li><b><kbd>&larr;</kbd><kbd>&rarr;</kbd></b><span>change lane</span></li><li><b><kbd>&uarr;</kbd><kbd class="wide">Space</kbd></b><span>jump</span></li><li><b><kbd>&darr;</kbd></b><span>duck or drop</span></li><li><b><kbd>P</kbd><kbd>M</kbd></b><span>pause, mute</span></li>';
+    ? '<li><b>Swipe</b><span>side to side to change lane</span></li><li><b>Tap</b><span>or swipe up to jump</span></li><li><b>Swipe down</b><span>to duck</span></li><li><b>Round buttons</b><span>boost and attack <i>in races</i></span></li>'
+    : '<li><b><kbd>&larr;</kbd><kbd>&rarr;</kbd></b><span>change lane</span></li><li><b><kbd>&uarr;</kbd><kbd class="wide">Space</kbd></b><span>jump</span></li><li><b><kbd>&darr;</kbd></b><span>duck or drop</span></li><li><b><kbd class="wide">Shift</kbd><kbd>E</kbd></b><span>boost <i>in races</i></span></li><li><b><kbd>F</kbd></b><span>attack <i>in races</i></span></li><li><b><kbd>P</kbd><kbd>M</kbd></b><span>pause, mute</span></li>';
 
   const screens = {
     menu: el('section', 'screen menu', `
@@ -49,16 +52,14 @@ export function makeUI(on) {
         <p class="tag">Run through time. Find a bar.</p>
       </header>
       <div class="start">
-        <button class="btn primary" data-act="play">${ICON.play}<span>Play</span></button>
-        <p class="hint">${touch ? 'Tap play to start running' : 'or press <kbd>Enter</kbd>'}</p>
+        <button class="btn primary" data-act="play">${ICON.play}<span>Play solo</span></button>
+        <button class="btn teal" data-act="friends">${ICON.friends}<span>Race friends</span></button>
+        <p class="hint">${touch ? 'Swipe to steer and duck, tap to jump' : '<kbd>Enter</kbd> solo <kbd>&larr;</kbd><kbd>&rarr;</kbd> dinosaur'}</p>
         <ul class="controls">${controls}</ul>
       </div>
       <div class="side">
-        <dl class="stats panel">
-          <div><dt>Best</dt><dd data-f="best">000000</dd></div>
-          <div><dt>Egg bank</dt><dd class="eggs">${ICON.egg}<span data-f="bank">0</span></dd></div>
-        </dl>
-        <div class="shop panel"><h2>Skins</h2><div class="skins"></div></div>
+        <dl class="stats best"><div><dt>Best</dt><dd data-f="best">000000</dd></div></dl>
+        <div class="roster panel"><h2>Pick your dinosaur</h2></div>
       </div>`),
     play: el('section', 'screen hud', `
       <div class="readout">
@@ -102,43 +103,46 @@ export function makeUI(on) {
       </div>`),
   };
 
+  let current = null;
+  const lobby = makeLobby({ root, on, touch });
+  Object.assign(screens, lobby.screens);
+  const picker = makePicker(id => on.dino(id)); screens.menu.querySelector('.roster').append(picker.root);
+
   const corner = el('div', 'corner', `
     <button class="icon" data-act="mute" aria-label="Mute sound" aria-pressed="false">${ICON.sound}</button>
-    <button class="icon pausebtn" data-act="pause" aria-label="Pause" hidden>${ICON.pause}</button>`);
+    <button class="icon pausebtn" data-act="pause" aria-label="Pause" hidden>${ICON.pause}</button>
+    <button class="icon leavebtn" data-act="ask" aria-label="Menu: leave the race" hidden>${ICON.leave}</button>`);
   const toasts = el('div', 'toasts'); toasts.setAttribute('role', 'status');
   const flashEl = el('div', 'flash');
   const card = el('div', 'eracard'); card.setAttribute('role', 'status'); card.hidden = true;
   for (const s of Object.values(screens)) { s.hidden = true; root.append(s); }
-  root.append(corner, toasts, card, flashEl);
+  root.append(corner, toasts, card, ...lobby.overlays, flashEl);
 
   const field = (screen, name) => screens[screen].querySelector(`[data-f="${name}"]`);
   const unfocus = () => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); };
 
+  // create, join, copy and the leave question are lobby.js's
+  const OWN = new Set(['play', 'pause', 'resume', 'restart', 'home', 'mute', 'friends', 'start', 'again', 'leave', 'room']);
   root.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
     // A mouse or finger click must not leave focus behind, or the next Space would press the button again.
-    if (e.detail > 0 || current === 'play') b.blur();
-    if (b.dataset.skin) on.skin(b.dataset.skin);
-    else if (b.dataset.act) on[b.dataset.act]?.();
+    if (e.detail > 0 || current === 'play' || current === 'race') b.blur();
+    if (OWN.has(b.dataset.act)) on[b.dataset.act]?.();
   });
 
   // ---- menu
-  const list = screens.menu.querySelector('.skins'), cards = new Map();
-  function menu({ best, bank, skins, owned, skin }) {
-    field('menu', 'best').textContent = pad(best); field('menu', 'bank').textContent = bank;
-    for (const s of skins) {
-      let c = cards.get(s.id);
-      if (!c) {
-        c = el('button', 'skin', `<i class="swatch" style="--body:${s.body};--belly:${s.belly};--stripe:${s.stripe}"></i><span class="name">${s.name}</span><span class="state"></span>`);
-        c.dataset.skin = s.id; list.append(c); cards.set(s.id, c);
-      }
-      const has = owned.includes(s.id), on_ = s.id === skin, can = bank >= s.cost;
-      c.classList.toggle('equipped', on_); c.classList.toggle('locked', !has); c.classList.toggle('affordable', !has && can);
-      c.querySelector('.state').innerHTML = on_ ? 'Wearing' : has ? 'Owned' : `${ICON.egg}${s.cost}`;
-      c.setAttribute('aria-pressed', on_);
-      c.setAttribute('aria-label', `${s.name}, ${on_ ? 'wearing' : has ? 'owned' : `costs ${s.cost} eggs${can ? '' : ', not enough eggs yet'}`}`);
-    }
+  function menu({ best, dinos, dino }) {
+    field('menu', 'best').textContent = pad(best);
+    picker.update(dinos, dino);
   }
+  addEventListener('keydown', e => {                  // arrows walk the dinosaur picker
+    if (current !== 'menu' || e.ctrlKey || e.metaKey || e.altKey || !e.code.startsWith('Arrow')) return;
+    if (e.target instanceof Element && e.target.closest('input,textarea,[contenteditable]')) return;
+    e.preventDefault();
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.tile')) document.activeElement.blur();
+    const by = e.code === 'ArrowLeft' || e.code === 'ArrowRight' ? 1 : picker.columns();
+    picker.step(e.code === 'ArrowLeft' || e.code === 'ArrowUp' ? -by : by);
+  });
 
   // ---- heads-up display: called every frame, so touch the DOM only when something changed
   const seen = new Map();
@@ -205,7 +209,6 @@ export function makeUI(on) {
     meter.firstChild.style.transform = `scaleX(${q / 100})`; meter.setAttribute('aria-valuenow', q);
   }
 
-  let current = null;
   function show(name) {
     loader.hidden = name !== 'loading';
     if (name === current) return;
@@ -214,6 +217,8 @@ export function makeUI(on) {
     root.dataset.screen = name;
     corner.hidden = name === 'loading';
     corner.querySelector('.pausebtn').hidden = name !== 'play';
+    corner.querySelector('.leavebtn').hidden = name !== 'race';
+    lobby.shown(name);
     if (name !== 'play') { toasts.replaceChildren(); hideCard(); }
     if (name === 'over' || name === 'menu') flashEl.classList.remove('go');
   }
@@ -230,5 +235,6 @@ export function makeUI(on) {
     b.classList.toggle('muted', m); b.setAttribute('aria-pressed', m); b.setAttribute('aria-label', m ? 'Turn sound on' : 'Mute sound');
     toast(m ? 'Sound off' : 'Sound on');
   }
-  return { show, hud, over, menu, toast, flash, muted, eraCard, loading };
+  const { friends, room, race, podium, countdown, askLeave } = lobby;
+  return { show, hud, over, menu, toast, flash, muted, eraCard, loading, friends, room, race, podium, countdown, askLeave };
 }
