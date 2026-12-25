@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { KINDS, makeCourse, speedAt } from '../src/course.js';
 import { DT, LIVES, newGame, step, autopilot } from '../src/physics.js';
 import { RACE, target, struck } from '../src/race.js';
-import { ERA_LEN, STRIKE_ERA, STRIKE_LEN } from '../src/timeline.js';
+import { ERA_LEN, ERA_IDS, eraAt } from '../src/timeline.js';
 
 const NONE = { left: false, right: false, jump: false, duck: false, duckHeld: false, dash: false };
 let uid = 1;
@@ -21,9 +21,10 @@ test('the same seed is the same race; it differs from solo and never holds doubl
   assert.ok(!lay().some(i => i.kind === 'dash'));
   assert.ok(items.every(i => i.s + i.len < RACE.finish), 'the finish straight is clear');
 });
-test('the line is well away from a rift and the falling missile', () => {
-  const into = RACE.finish % ERA_LEN; assert.ok(into > 150 && ERA_LEN - into > 60);
-  if (Math.floor(RACE.finish / ERA_LEN) % 7 === STRIKE_ERA) assert.ok(ERA_LEN - into > STRIKE_LEN + 60);
+test('a race is one full loop through time; solo is endless', () => {
+  assert.equal(RACE.finish, ERA_LEN * ERA_IDS.length, 'one loop through every era');
+  assert.deepEqual([...new Set(Array.from({ length: RACE.finish / 10 }, (_, i) => eraAt(i * 10).id))], ERA_IDS);
+  const solo = makeCourse(9); solo.extend(RACE.finish * 3); assert.ok(solo.items.some(i => i.s > RACE.finish * 2.9), 'solo never ends');
 });
 test('every course can be run clean, at a normal pace and flat out the whole way', () => {
   for (const flat of [false, true]) for (let seed = 1; seed <= 60; seed++) {
@@ -33,7 +34,7 @@ test('every course can be run clean, at a normal pace and flat out the whole way
       step(G, i, DT); assert.ok(!G.events.some(e => ['lifelost', 'downed'].includes(e.type)), `seed ${seed} flat ${flat} at ${G.dist}`); G.events.length = 0;
       assert.ok(G.speed <= speedAt(G.dist) * RACE.top + 1e-9);
     }
-    assert.ok(G.race.done > 80 && G.race.done < 130, `time ${G.race.done}`);
+    assert.ok(G.race.done > 100 && G.race.done < 165, `time ${G.race.done}`);
   }
 });
 test('eggs charge the boost; it needs a full bar, lasts 3 s and is faster', () => {

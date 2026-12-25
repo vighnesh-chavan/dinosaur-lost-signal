@@ -206,7 +206,15 @@ test('45 s after the first finisher the race is over', () => {
   w.pass(30); b.state(500); a.finish(w.elapsed(a));
   w.pass(44); assert.equal(a.last('over'), undefined);
   w.pass(1.5);
-  assert.deepEqual(a.last('over').board[1], { id: b.id(), name: 'P1', dino: 'pip', seat: 1, place: 2, time: null, dist: 500, left: false });
+  assert.deepEqual(a.last('over').board[1], { id: b.id(), name: 'P1', dino: 'pip', seat: 1, place: 2, time: null, card: null, dist: 500, left: false });
+});
+
+test('the score card: a racer\'s own counts reach everybody, and nonsense is dropped', () => {
+  const w = world(), [a, b] = w.racing(), card = v => ({ t: 'card', r: a.go().race, a: v });
+  a.say(card([40, 3, 2, 1, 0, 130])); b.say(card([12, 1, 0, 2, 1, 118]));
+  for (const bad of [[1], [1, 2, 3, 4, 5, 1e9], [-1, 0, 0, 0, 0, 0], [1.5, 0, 0, 0, 0, 0], ['9', 0, 0, 0, 0, 0], 'x', null]) b.say(card(bad));
+  w.pass(30); a.finish(w.elapsed(a)); assert.deepEqual(b.last('finished').card, [40, 3, 2, 1, 0, 130]);
+  b.finish(w.elapsed(b)); assert.deepEqual(a.last('over').board.map(p => p.card), [[40, 3, 2, 1, 0, 130], [12, 1, 0, 2, 1, 118]]);
 });
 
 test('a race nobody finishes still ends', () => {

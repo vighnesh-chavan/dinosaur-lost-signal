@@ -11,8 +11,9 @@ export default {
     { top: '#231a5e', mid: '#8a4596', hor: '#ffae52', glow: '#ff8a1e', sun: '#ffa254', sunI: 2.8, sky: '#b0a0ee', gnd: '#c07c4c', hemiI: 1.5, disc: [9, 5], light: [-60, 25], cloud: '#ff8fa0', clouds: .9, stars: .3, discSize: 1.9, glowPower: 2.2, haze: .36 },
   ],
   land: {
+    grass: { colours: ['#b89a48', '#d8bc6a', '#8f8a3a'], count: 1500, tall: .34, wide: 11, bare: .52 },
     tint: ['#d99a50', '#e9b76a', '#a89040', '#f4d692'], ripple: .55, pebbles: ['#b98a58', '#96663f', '#d9b47c'],
-    road: { style: 1, marks: 0, a: '#bfa278', b: '#d6bd92', tread: '#e2ceA6', mark: '#1f9a98', berm: '#b0522f', verge: .15 },
+    road: { wet: .16, puddles: .3, style: 1, marks: 0, a: '#bfa278', b: '#d6bd92', tread: '#e2ceA6', mark: '#1f9a98', berm: '#b0522f', verge: .15 },
     height(x, s, noise) {
       const st = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }, d = Math.abs(x) - 5.4;
       return st(20, 34, d) * (noise(x, s, 24, 1) * 2.2 - .4) + st(30, 80, d) * noise(x, s, 48, 3) * 7;

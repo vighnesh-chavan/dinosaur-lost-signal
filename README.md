@@ -26,7 +26,7 @@ All free, all equally fast. Each has its own tail boost and its own attack: Pip 
 
 ## Races
 
-One person creates a room and shares the link or the 4-letter code. Everybody runs the same 3300 m course. Eggs and lightning bolts fill the boost bar; eggs in a row make you a little faster. An attack makes a runner beside you stumble and lose their boost, but never costs a life. Out of lives means 3 seconds out, then back in.
+One person creates a room and shares the link or the 4-letter code. Everybody runs the same course, once through all seven eras (4200 m); the last time rift is the finish line. Eggs and lightning bolts fill the boost bar; eggs in a row make you a little faster. An attack makes a runner beside you stumble and lose their boost, but never costs a life. Out of lives means 3 seconds out, then back in.
 
 ## Change it
 

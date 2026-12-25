@@ -153,8 +153,9 @@ h1 span+span{color:#ffb347;text-shadow:0 2px 0 #f08a32,0 4px 0 #c65a2c,0 6px 0 #
 .card .hint:empty{display:none}
 .cause{font-size:15px;font-weight:700;color:var(--sand)}
 .big{font-size:60px;line-height:1;font-weight:900;font-style:italic;font-variant-numeric:tabular-nums;color:#ffc04d;text-shadow:0 4px 0 #8a3146}
-.over .stats{align-self:stretch;justify-content:space-around;padding:10px 0;border-block:1px solid var(--line)}
-.over dd{font-size:20px}
+.over .card{width:min(460px,100%)}
+.over .stats{align-self:stretch;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 8px;padding:10px 0;border-block:1px solid var(--line)}
+.over dd{font-size:17px;white-space:nowrap}
 .journey{align-self:stretch;display:grid;gap:7px;font-size:13px;font-weight:700}
 .journey b{color:var(--teal);font-weight:900}
 .journey ol{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:0;padding:0;list-style:none}
@@ -201,6 +202,12 @@ input::placeholder{color:rgba(36,22,58,.35)}
 .code{font-size:clamp(68px,min(12vw,14vh),108px);line-height:.95;font-weight:900;letter-spacing:.14em;margin-right:-.14em;color:var(--cream);-webkit-user-select:text;user-select:text;text-shadow:0 3px 0 #e9b98a,0 6px 0 #8a3d55,0 9px 0 var(--ink);padding-bottom:8px}
 .room header .btn{min-height:38px;font-size:13px;margin-top:4px}
 .linkbox{height:40px;font-size:16px;margin-top:6px}
+.room header{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 34px}
+.invite{display:flex;flex-direction:column;align-items:center;gap:4px}
+.qr{margin:0;display:grid;justify-items:center;gap:5px}
+.qr div{width:132px;height:132px;padding:0;border-radius:14px;overflow:hidden;background:#fff}
+#ui .qr svg{display:block;width:100%;height:100%}
+.qr figcaption{font-size:12px;font-weight:800;color:var(--sand)}
 .seats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-self:stretch;margin:0;padding:0;list-style:none}
 .seats li{--seat:#888;position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:10px 8px 11px;border-radius:16px;background:rgba(255,241,214,.1);box-shadow:inset 0 -5px 0 var(--seat)}
 .seats li.mine{background:rgba(63,224,200,.2);box-shadow:inset 0 -5px 0 var(--seat),inset 0 0 0 2px var(--teal)}
@@ -228,7 +235,8 @@ input::placeholder{color:rgba(36,22,58,.35)}
 .reason{font-size:13px;font-weight:800;color:var(--sand)}
 .reason:empty{display:none}
 
-.podium .card{width:min(520px,100%)}
+.podium .card{width:min(700px,100%)}
+.podium .steps{width:min(460px,100%);align-self:center}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:6px;align-self:stretch;margin:0;padding:0;list-style:none}
 .steps li{display:flex;flex-direction:column;align-items:center;min-width:0}
 .steps .art{display:flex;justify-content:center;align-items:flex-end;height:66px}
@@ -245,13 +253,22 @@ input::placeholder{color:rgba(36,22,58,.35)}
 .steps .empty .block{opacity:.55}
 .steps li.in .art,.steps li.in .name{animation:drop .55s cubic-bezier(.2,1.5,.4,1) both}
 @keyframes drop{from{opacity:0;transform:translateY(-22px) scale(.7)}}
-.rest{display:grid;gap:5px;align-self:stretch;margin:0;padding:0;list-style:none}
-.rest li{display:grid;grid-template-columns:22px 12px minmax(0,1fr) auto;align-items:center;gap:9px;padding:6px 12px;border-radius:12px;background:rgba(255,241,214,.09);font-size:14px;font-weight:800;text-align:left}
-.rest li.mine{box-shadow:inset 0 0 0 2px var(--teal)}
-.rest li.left{opacity:.5}
-.rest i{width:12px;height:12px;border-radius:50%;background:var(--seat)}
-.rest b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:isolate}
-.rest .time{font-variant-numeric:tabular-nums;color:var(--sand);white-space:nowrap}
+.rest{align-self:stretch;overflow-x:auto}
+.rest table{width:100%;border-collapse:separate;border-spacing:0 4px;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
+.rest caption{padding:2px 0 4px;font-size:12px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--sand)}
+.rest thead th{padding:0 7px;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;opacity:.7;white-space:nowrap}
+.rest .who{text-align:left}
+.rest tbody td,.rest tbody th{padding:5px 7px;background:rgba(255,241,214,.09);white-space:nowrap;text-align:center}
+.rest tbody th.who{text-align:left;font-weight:900}
+.rest tbody .n{border-radius:10px 0 0 10px;box-shadow:inset 5px 0 0 var(--seat);padding-left:14px;font-style:italic;font-weight:900;font-size:16px}
+.rest tbody .top{border-radius:0 10px 10px 0}
+.rest tbody .who i{display:inline-block;vertical-align:middle;margin-right:7px}
+#ui .rest .dino{display:block;width:38px;height:26px}
+.rest tbody .who b{display:inline-block;vertical-align:middle;max-width:11ch;overflow:hidden;text-overflow:ellipsis;unicode-bidi:isolate;font-weight:900}
+.rest .mine td,.rest .mine th{background:rgba(63,224,200,.22)}
+.rest .left{opacity:.5}
+.rest .time,.rest .gap{color:var(--sand)}
+.rest td.peak{color:#ffd34a;text-shadow:0 0 10px rgba(255,190,60,.55)}
 
 /* ---- race: everything hugs the edges, the lanes ahead stay clear */
 .standing{position:absolute;top:var(--top);left:var(--left);display:flex;flex-direction:column;align-items:flex-start;gap:6px}
@@ -353,11 +370,8 @@ input::placeholder{color:rgba(36,22,58,.35)}
   .friends,.room,.podium{--top:max(14px,env(safe-area-inset-top));--bottom:14px}
   .room .card{gap:9px;padding:14px 22px}
   .code{font-size:72px}
-  .room header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;column-gap:18px}
   .card header p.label{grid-column:1/-1;justify-self:center}
-  .room header .code{grid-column:2}
-  .room header .btn{grid-column:3;justify-self:start;margin:0}
-  .linkbox{grid-column:1/-1}
+  .qr div{width:112px;height:112px}
   .room footer{gap:6px}
   .room footer .btn.primary{min-height:52px;font-size:22px}
   .room footer .ghost{min-height:36px}
@@ -445,7 +459,7 @@ input::placeholder{color:rgba(36,22,58,.35)}
   .card{gap:6px;padding:10px 22px}
   .journey{gap:4px;font-size:11px}
   .journey li{height:5px}
-  .over .stats{padding:4px 0}
+  .over .stats{padding:4px 0;gap:2px 8px}
   .when{top:8px;padding:3px 16px 4px;gap:0}
   .year{font-size:18px}
   .age{font-size:9px}
@@ -481,9 +495,10 @@ input::placeholder{color:rgba(36,22,58,.35)}
   #ui .seats .dino{width:56px;height:40px}
   .seats b{font-size:14px}
   .podium .card{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-areas:"head head" "steps rest" "steps foot";align-content:center;gap:6px 18px;width:min(720px,100%);padding:10px 18px}
-  .podium header{grid-area:head;flex-direction:row;justify-content:center;align-items:baseline;gap:14px}.steps{grid-area:steps;align-self:center}.rest{grid-area:rest;gap:3px}.podium footer{grid-area:foot;gap:6px}
+  .podium header{grid-area:head;flex-direction:row;justify-content:center;align-items:baseline;gap:14px}.steps{grid-area:steps;align-self:center}.rest{grid-area:rest}.podium footer{grid-area:foot;gap:6px}
   .podium .rest[hidden]~footer{grid-area:2/2/4/3;justify-content:center}
-  .rest li{padding:3px 10px;font-size:12px}
+  .rest table{font-size:12px;border-spacing:0 2px}.rest caption{display:none}.rest tbody td,.rest tbody th{padding:2px 5px}.rest .gap,.rest .top,#ui .rest .dino{display:none}
+  .qr div{width:84px;height:84px}.qr figcaption{font-size:10px}.room header{gap:2px 14px}
   .podium footer .ghost,.podium footer .btn{min-height:36px}
   .podium .waiting{font-size:12px}
 

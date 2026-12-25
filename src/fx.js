@@ -1,5 +1,6 @@
 // Particles, power-up auras and the final picture (glow, speed blur, vignette).
 import * as THREE from 'three';
+import { LensPass } from './lens.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -58,21 +59,43 @@ export function makeAuras(parent) {
 }
 
 export function makePicture(renderer, scene, camera, lite) {
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: lite || devicePixelRatio > 1.4 ? 2 : 4 }));
-  composer.addPass(new RenderPass(scene, camera));
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: lite || devicePixelRatio > 1.4 ? 2 : 4 });
+  if (!lite) target.depthTexture = new THREE.DepthTexture(1, 1);
+  const composer = new EffectComposer(renderer, target); composer.addPass(new RenderPass(scene, camera));
+  const lens = lite ? null : new LensPass(camera); if (lens) composer.addPass(lens);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .28, .6, 1); composer.addPass(bloom);
-  const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, blur: { value: 0 }, hit: { value: 0 }, flash: { value: 0 }, warp: { value: 0 }, tint: { value: new THREE.Color('#fff') }, aspect: { value: 1 } },
+  const quad = bloom._fsQuad, drawQuad = quad.render.bind(quad); quad.render = r => { if (quad.material !== bloom.blendMaterial) drawQuad(r); };      // the last pass adds the glow, saving a full-size blend and resolve
+  const none = new THREE.DataTexture(new Uint8Array([255, 0, 0, 0]), 1, 1); none.needsUpdate = true;
+  const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, tGlow: { value: null }, tLens: { value: null }, tMirror: { value: null }, wet: { value: 0 }, rays: { value: new THREE.Color(0) }, cell: { value: new THREE.Vector2() }, seed: { value: 0 }, blur: { value: 0 }, hit: { value: 0 }, flash: { value: 0 }, warp: { value: 0 }, tint: { value: new THREE.Color('#fff') }, aspect: { value: 1 } },
     vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader: `varying vec2 u; uniform sampler2D tDiffuse; uniform float blur, hit, aspect, flash, warp; uniform vec3 tint;
-      void main(){ vec2 d = u - vec2(.5, .52); float r = length(d * vec2(aspect, 1.)); vec2 v = u; if (warp > .001) { float w = warp * exp(-r * 2.2) * 1.6, cs = cos(w), sn = sin(w); d *= vec2(aspect, 1.); d = mat2(cs, -sn, sn, cs) * d * (1. - warp * .22); d /= vec2(aspect, 1.); v = d + vec2(.5, .52); } float a = blur * smoothstep(.32, 1., r); vec3 c = vec3(0.);
+    fragmentShader: `varying vec2 u; uniform sampler2D tDiffuse, tGlow, tLens, tMirror; uniform float blur, hit, aspect, flash, warp, wet, seed; uniform vec3 tint, rays; uniform vec2 cell;
+      void main(){ vec2 d = u - vec2(.5, .52); float r = length(d * vec2(aspect, 1.)); vec2 v = u;
+        if (warp > .001) { float w = warp * exp(-r * 2.2) * 1.6, cs = cos(w), sn = sin(w); d *= vec2(aspect, 1.); d = mat2(cs, -sn, sn, cs) * d * (1. - warp * .22); d /= vec2(aspect, 1.); v = d + vec2(.5, .52); }
+        float a = blur * smoothstep(.32, 1., r); vec3 c = vec3(0.);
         float j = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))));        // jitter hides the separate samples
         for (int i = 0; i < 6; i++) c += min(texture2D(tDiffuse, v - d * a * (float(i) + j) / 6.).rgb, vec3(10.));
-        c /= 6.; c *= 1. - .3 * smoothstep(.5, 1.2, r); c = mix(c, c * vec3(1.5, .5, .4), hit * smoothstep(.15, .9, r)); c = mix(c, tint, flash); gl_FragColor = vec4(c, 1.);
+        c /= 6.;
+        vec3 round4 = min(texture2D(tDiffuse, v + vec2(cell.x, 0.)).rgb, vec3(10.)) + min(texture2D(tDiffuse, v - vec2(cell.x, 0.)).rgb, vec3(10.)) + min(texture2D(tDiffuse, v + vec2(0., cell.y)).rgb, vec3(10.)) + min(texture2D(tDiffuse, v - vec2(0., cell.y)).rgb, vec3(10.));
+        c = max(c + clamp((c - round4 * .25) * .35, -.12 * c, .12 * c + .01) * (1. - smoothstep(0., .02, a)), 0.);        // crisp, but not in the speed blur
+        vec2 lens = texture2D(tLens, v).rg; float bright = dot(c, vec3(.3, .5, .2));
+        if (wet > 0.) { vec4 m = vec4(0.); for (int i = -3; i <= 3; i++) m += texture2D(tMirror, v + vec2(cell.x * (mod(float(i + 3), 2.) * 3. - 1.5), cell.y * float(i) * 2.6)); m /= 7.; c = c * (1. - .75 * m.a) + m.rgb; }
+        c *= mix(mix(vec3(.05, .03, .06), vec3(1.), lens.r), vec3(1.), smoothstep(.7, 2., bright));          // lamps are not darkened
+        c += rays * lens.g + texture2D(tGlow, v).rgb;
+        c *= 1. - .3 * smoothstep(.5, 1.2, r); c = mix(c, c * vec3(1.5, .5, .4), hit * smoothstep(.15, .9, r)); c = mix(c, tint, flash); gl_FragColor = vec4(c, 1.);
 #include <tonemapping_fragment>
+        // film: deeper contrast, richer dull colours, cool shadows and warm lights, a breath of grain
+        c = pow(max(gl_FragColor.rgb, 0.), vec3(1. / 2.2)); c = mix(c, c * c * (3. - 2. * c), .22 * (1. - flash)); float l = dot(c, vec3(.2126, .7152, .0722)), most = max(c.r, max(c.g, c.b)), least = min(c.r, min(c.g, c.b));
+        c = mix(vec3(l), c, 1. + .2 * (1. - (most - least))); c += mix(vec3(-.006, .002, .014), vec3(.012, .004, -.012), smoothstep(.1, .8, l)) * (1. - flash);
+        c += (fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .014; gl_FragColor.rgb = pow(clamp(c, 0., 1.), vec3(2.2));
 #include <colorspace_fragment>
  }` });
-  composer.addPass(grade);          // last pass: also does tone mapping and colour space, saving a full-screen pass
+  grade.needsSwap = false; composer.addPass(grade);          // last pass: also does tone mapping and colour space, saving a full-screen pass
+  const U = grade.uniforms; U.tGlow.value = bloom.renderTargetsHorizontal[0].texture;
+  const quality = on => { if (!lens) on = false; else lens.enabled = on; U.tLens.value = on ? lens.soft.texture : none; U.tMirror.value = on ? lens.mirror.texture : none; }; quality(true);
   const bloomSize = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => bloomSize(w / 2, h / 2);   // glow is soft: quarter size looks the same
-  return { bloom, composer, grade, render() { composer.render(); }, flash(k, warp, tint) { grade.uniforms.flash.value = k; grade.uniforms.warp.value = warp; if (tint) grade.uniforms.tint.value.copy(tint); }, set(blur, hit) { grade.uniforms.blur.value = blur; grade.uniforms.hit.value = hit; },
-    resize(w, h, ratio) { composer.setPixelRatio(ratio); composer.setSize(w, h); grade.uniforms.aspect.value = w / h; } };
+  return { bloom, composer, grade, lens, quality, render() { U.seed.value = (U.seed.value + 7.31) % 97; U.wet.value = lens?.enabled ? lens.wet : 0; composer.render(); },
+    /** how wet the road is (0: dry), whether in puddles (1) or all over (0), and the light of the sun's rays */
+    scene(wet, puddles, sun, up, low, high) { if (lens) { const u = lens.wetRoad.uniforms; u.low.value.copy(low); u.high.value.copy(high); lens.wet = wet; lens.puddles = puddles; lens.sunUp = up; } U.rays.value.copy(sun); },
+    flash(k, warp, tint) { U.flash.value = k; U.warp.value = warp; if (tint) U.tint.value.copy(tint); }, set(blur, hit) { U.blur.value = blur; U.hit.value = hit; },
+    resize(w, h, ratio) { composer.setPixelRatio(ratio); composer.setSize(w, h); U.aspect.value = w / h; U.cell.value.set(1 / (w * ratio), 1 / (h * ratio)); } };
 }

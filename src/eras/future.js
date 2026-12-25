@@ -10,7 +10,7 @@ export default {
   ],
   land: {
     tint: ['#7b87aa', '#8793b5', '#69759a', '#97a3c2'], ripple: .9,
-    road: { style: 4, marks: 2, a: '#384668', b: '#485880', tread: '#5b6a92', mark: '#25e6ff', berm: '#8f9abb', verge: 18 },
+    road: { wet: .7, puddles: 0, style: 4, marks: 2, a: '#384668', b: '#485880', tread: '#5b6a92', mark: '#25e6ff', berm: '#8f9abb', verge: 18 },
     height() { return 0; },
   },
   //      model, azimuth, distance, scale, extra haze, base height

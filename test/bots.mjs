@@ -43,7 +43,7 @@ function add(i) {
         if (!code) { code = data.code; console.log(`room ${code}`); }
         if (i === bots.length - 1 && bots.length < n) add(bots.length);
       } else if (kind === 'go') {
-        bot.G = newGame(data.seed, { race: true }); bot.goAt = data.goAt;
+        bot.G = newGame(data.seed, { race: true }); bot.goAt = data.goAt; bot.card = [0, 0, 0, 0, 0, 0];
         bot.G.lane = startLane(data.players.find(p => p.id === bot.net.room.you)?.seat ?? 0); bot.G.x = bot.G.lane * LANE_W;
         if (i === 0) console.log(`race: ${data.players.map(p => p.name).join(', ')}`);
       } else if (kind === 'hit') {
@@ -81,10 +81,11 @@ function play(bot, now) {
     const input = now < bot.daze ? { ...IDLE } : autopilot(G);
     const mark = !G.race.cool && G.race.done === null && G.race.down <= 0 ? target(G, rivals) : null;
     if (mark) { input.attack = true; bot.side = mark.x < G.x ? -1 : 1; }
-    step(G, input, DT);
+    step(G, input, DT); (bot.card ??= [0, 0, 0, 0, 0, 0])[5] = Math.max(bot.card[5], Math.round(G.speed * 3.6));
     for (const e of G.events) {
       if (e.type === 'attack' && mark) net.attack(mark.id);
-      if (e.type === 'finish') net.finish(G.race.done);
+      const c = bot.card ??= [0, 0, 0, 0, 0, 0]; if (e.type === 'dash') c[1]++; if (e.type === 'struck' || e.type === 'lifelost') c[3]++; if (e.type === 'downed') { c[3]++; c[4]++; }
+      if (e.type === 'finish') { c[0] = G.eggs; net.card(c); net.finish(G.race.done); }
     }
     G.events.length = 0;
   }

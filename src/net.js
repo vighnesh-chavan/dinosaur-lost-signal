@@ -8,6 +8,9 @@ export const MODES = ['run', 'air', 'duck', 'bump', 'crash', 'cheer', 'dash', 'i
 // The sender clamps to these, the server refuses anything outside them.
 export const RANGE = [[0, 1e9], [-5, 1e5], [0, 60], [-4, 4], [-2, 15], [-60, 60], [-1, 1], [0, MODES.length - 1], [0, 10], [0, 1], [-1, 1], [0, 10], [0, 9]];
 
+/** the score card a racer sends: eggs, boosts, hits landed, hits taken, knockouts, top speed in km/h; and the most each may be */
+export const CARD = [2000, 200, 200, 200, 200, 250];
+
 const SEND_GAP = 1 / 15, CARRY = .5, BLEND = .05, BLEND_X = .07, SLEW = .02, LANE_SPEED = LANE_W / .18, GIVE_UP = 12, SILENT = 4;
 const clamp = (n, lo, hi) => (n < lo ? lo : n > hi ? hi : n);
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
@@ -193,7 +196,7 @@ export function makeNet({ url, on, open = u => new WebSocket(u), now = () => per
         const news = `${m.time} ${m.place}`;
         if (told.get(m.id) === news) break;                  // the same again; a changed place is told
         told.set(m.id, news);
-        on('finished', { id: m.id, time: m.time, place: m.place });
+        on('finished', { id: m.id, time: m.time, place: m.place, card: m.card });
         break;
       }
       case 'over':
@@ -240,6 +243,7 @@ export function makeNet({ url, on, open = u => new WebSocket(u), now = () => per
       a[0] = Math.round(time() * 1000) / 1000;
       put({ t: 's', r: race, s: a });
     },
+    card(a) { if (live && lost === null) put({ t: 'card', r: race, a: CARD.map((most, i) => clamp(Math.round(Number(a[i]) || 0), 0, most)) }); },
     finish(seconds) {
       if (!live || finishing) return;
       finishing = { t: 'finish', r: race, time: seconds };

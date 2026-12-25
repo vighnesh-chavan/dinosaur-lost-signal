@@ -3,6 +3,7 @@ import { createServer, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { createHash, randomInt } from 'node:crypto';
+import { networkInterfaces } from 'node:os';
 import { WebSocketServer } from 'ws';
 import { makeRooms, LIMITS } from './rooms.mjs';
 
@@ -16,6 +17,10 @@ export function addressOf(req) {
   if (!via || !PRIVATE.test(direct)) return direct;
   return String(via).split(',').map(a => a.trim().slice(0, 64)).findLast(a => a && !PRIVATE.test(a)) ?? direct;
 }
+
+/** this computer's address on the home or office network, for phones: 'localhost' would mean the phone itself */
+const nearby = () => Object.values(networkInterfaces()).flat().find(a => a && !a.internal && a.family === 'IPv4' && !a.address.startsWith('169.254.'))?.address;
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
 export function sameHost(req) {
   const origin = req.headers.origin;
@@ -33,6 +38,10 @@ export function startServer({ port, finish, pageUrl = new URL('../lost-signal.ht
     const path = req.url.split('?')[0], send = (code, headers, body) => { res.writeHead(code, { 'x-content-type-options': 'nosniff', ...headers }); res.end(req.method === 'HEAD' ? undefined : body); };
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { allow: 'GET, HEAD' });
     if (path === '/health') return send(200, { 'content-type': 'application/json' }, '{"ok":true}');
+    if (path === '/address') {                                       // only told to a page opened on this very computer
+      const mine = LOCAL.test(req.headers.host ?? '') && !req.headers['x-forwarded-for'] && nearby();
+      return mine ? send(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify({ origin: `http://${mine}:${server.address().port}` })) : send(404, { 'content-type': 'text/plain' }, 'Not found');
+    }
     if (path !== '/' && path !== '/lost-signal.html') return send(404, { 'content-type': 'text/plain' }, 'Not found');
     const headers = { etag, vary: 'accept-encoding', 'cache-control': 'no-cache' };                      // keep a copy, but ask if it is still current
     if (req.headers['if-none-match']?.includes(etag)) return send(304, headers);

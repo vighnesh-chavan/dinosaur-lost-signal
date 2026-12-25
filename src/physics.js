@@ -1,7 +1,7 @@
 // Pip's movement, collisions, scoring and the demo autopilot. Pure and deterministic.
 import { LANE_W, KINDS, JUMP_V, GRAVITY, makeCourse, speedAt, slabHeight } from './course.js';
 import { ERA_LEN, eraAt } from './timeline.js';
-import { RACE, newRace, charge, stagger, knockout, raceStep, raceSpeed, crossLine } from './race.js';
+import { RACE, newRace, newTail, tailStep, charge, stagger, knockout, raceStep, raceSpeed, crossLine } from './race.js';
 
 export const DT = 1 / 120, LIVES = 3, MAX_LIVES = 5;
 const LANE_TIME = .18, DUCK_TIME = .65, BUFFER = .12, COYOTE = .08, FAST_FALL = 18;
@@ -17,7 +17,7 @@ export function newGame(seed, { race = false } = {}) {
     score: 0, eggs: 0, combo: 0, mult: 1, t: 0, power: { magnet: 0, shield: 0, boost: 0 }, bump: 0, course, events: [],
     era: eraAt(0), fromX: 0, moved: 1, buffer: 0, diving: false, bumpMemory: 0, grace: 0,
   };
-  if (race) G.race = newRace();
+  if (race) G.race = newRace(); else G.tail = newTail();
   return G;
 }
 
@@ -25,6 +25,10 @@ const down = (t, dt) => (t > dt ? t - dt : 0);
 const emit = (G, type, more) => G.events.push({ type, ...more });
 
 function hurt(G, kind, it) {
+  if (G.tail?.dash > 0) {                          // a solo boost goes straight through
+    if (it) { it.taken = true; G.score += 25 * G.mult; emit(G, 'smash', { kind, item: it }); }
+    return;
+  }
   if (G.grace > 0) return;
   G.combo = 0;
   if (G.power.shield > 0) { G.power.shield = 0; G.grace = 1.2; emit(G, 'shieldbreak', { kind }); return; }
@@ -115,7 +119,7 @@ function take(G, it) {
   it.taken = true;
   if (it.kind === 'egg') {
     G.eggs++; G.combo++; G.score += 10 * G.mult;
-    if (G.race) charge(G, 'egg');
+    charge(G, 'egg');
     emit(G, 'egg', { item: it });
     return;
   }
@@ -126,6 +130,7 @@ function take(G, it) {
     return;
   }
   if (it.kind === 'dash') { charge(G, 'dash'); emit(G, 'power', { kind: 'dash' }); return; }
+  if (G.tail) charge(G, it.kind);
   G.power[it.kind] = { magnet: 8, shield: 1, boost: 10 }[it.kind];
   G.mult = G.power.boost > 0 ? 2 : 1;
   emit(G, 'power', { kind: it.kind });
@@ -161,7 +166,7 @@ export function step(G, input, dt) {
   const before = G.score;
   if (G.race && !raceStep(G, input, dt)) { G.buffer = 0; move(G, dt); return; }
   controls(G, input);
-  G.speed = G.race ? raceSpeed(G, speedAt(G.dist), dt) : speedAt(G.dist);
+  G.speed = G.race ? raceSpeed(G, speedAt(G.dist), dt) : speedAt(G.dist) * tailStep(G, input, dt);
   const from = G.dist;
   G.dist += G.speed * dt;
   keepTime(G, from);

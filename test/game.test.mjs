@@ -288,7 +288,7 @@ test('course content: start distances, pickups, every kind, unique ids', () => {
     for (let i = 1; i < p.length; i++) assert.ok(p[i] - p[i - 1] >= 250 && p[i] - p[i - 1] <= 400, `pickup gap ${p[i] - p[i - 1]}`);
     assert.ok(p.length >= 34);
   }
-  assert.deepEqual([...seen].sort(), Object.keys(KINDS).sort());
+  assert.deepEqual([...seen].sort(), Object.keys(KINDS).filter(k => k !== 'dash').sort(), 'lightning bolts are for races');
 });
 
 test('every row is survivable at 34 to 40 m/s, from every lane you can be in', () => {

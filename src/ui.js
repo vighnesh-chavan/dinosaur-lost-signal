@@ -1,6 +1,6 @@
 // Menus, heads-up display, pause and game-over screens. Plain DOM over the canvas.
 // The friends, room, race and podium screens live in lobby.js and are mounted here, so callers see one `ui`.
-import { makeLobby, makePicker, el, HEART } from './lobby.js';
+import { makeLobby, makePicker, el, HEART, DASH, dashMeter, quick } from './lobby.js';
 import { ERA_IDS } from './timeline.js';
 import { LIVES, MAX_LIVES } from './physics.js';
 
@@ -41,8 +41,8 @@ export function makeUI(on) {
   const root = el('div'); root.id = 'ui'; root.classList.toggle('touch', touch); document.body.append(root);
 
   const controls = touch
-    ? '<li><b>Swipe</b><span>side to side to change lane</span></li><li><b>Tap</b><span>or swipe up to jump</span></li><li><b>Swipe down</b><span>to duck</span></li><li><b>Round buttons</b><span>boost and attack <i>in races</i></span></li>'
-    : '<li><b><kbd>&larr;</kbd><kbd>&rarr;</kbd></b><span>change lane</span></li><li><b><kbd>&uarr;</kbd><kbd class="wide">Space</kbd></b><span>jump</span></li><li><b><kbd>&darr;</kbd></b><span>duck or drop</span></li><li><b><kbd class="wide">Shift</kbd><kbd>E</kbd></b><span>boost <i>in races</i></span></li><li><b><kbd>F</kbd></b><span>attack <i>in races</i></span></li><li><b><kbd>P</kbd><kbd>M</kbd></b><span>pause, mute</span></li>';
+    ? '<li><b>Swipe</b><span>side to side to change lane</span></li><li><b>Tap</b><span>or swipe up to jump</span></li><li><b>Swipe down</b><span>to duck</span></li><li><b>Round buttons</b><span>boost, and attack <i>in races</i></span></li>'
+    : '<li><b><kbd>&larr;</kbd><kbd>&rarr;</kbd></b><span>change lane</span></li><li><b><kbd>&uarr;</kbd><kbd class="wide">Space</kbd></b><span>jump</span></li><li><b><kbd>&darr;</kbd></b><span>duck or drop</span></li><li><b><kbd class="wide">Shift</kbd><kbd>E</kbd></b><span>tail boost</span></li><li><b><kbd>F</kbd></b><span>attack <i>in races</i></span></li><li><b><kbd>P</kbd><kbd>M</kbd></b><span>pause, mute</span></li>';
 
   const screens = {
     menu: el('section', 'screen menu', `
@@ -72,7 +72,8 @@ export function makeUI(on) {
       <div class="when" data-f="when" hidden>
         <div class="year" data-f="year"></div>
         <div class="age"><span data-f="era"></span><b data-f="loop" hidden></b></div>
-      </div>`),
+      </div>
+      ${DASH}`),
     pause: el('section', 'screen modal pause', `
       <div class="card scrolls">
         <div class="pill">${ICON.signal}<span>Connection on hold</span></div>
@@ -94,7 +95,12 @@ export function makeUI(on) {
         </div>
         <dl class="stats">
           <div><dt>Distance</dt><dd data-f="dist">0 m</dd></div>
+          <div><dt>Time</dt><dd data-f="time">0:00</dd></div>
           <div><dt>Eggs</dt><dd class="eggs">${ICON.egg}<span data-f="eggs">0</span></dd></div>
+          <div><dt>Top speed</dt><dd data-f="top">0</dd></div>
+          <div><dt>Boosts</dt><dd data-f="boosts">0</dd></div>
+          <div><dt>Smashed</dt><dd data-f="smashed">0</dd></div>
+          <div><dt>Eras seen</dt><dd data-f="eras">1</dd></div>
           <div><dt>Best</dt><dd data-f="best">000000</dd></div>
         </dl>
         <button class="btn primary" data-act="restart">${ICON.play}<span>Run again</span></button>
@@ -150,7 +156,9 @@ export function makeUI(on) {
   const chips = Object.fromEntries(Object.keys(POWER).map(k => [k, screens.play.querySelector(`[data-p="${k}"]`)]));
   const bars = screens.play.querySelectorAll('.pace i');
   const row = screens.play.querySelector('.lives'), hearts = [...row.children]; let had = 0;
-  function hud({ score, best, eggs, mult, power, lives = LIVES, speed, year, era, eraId, loop }) {
+  const dashEl = screens.play.querySelector('.dash'), boostBar = dashMeter(dashEl); quick(dashEl, () => on.dash());
+  function hud({ tail, score, best, eggs, mult, power, lives = LIVES, speed, year, era, eraId, loop }) {
+    if (tail) boostBar.set(tail.meter, tail.dash);
     if (year != null) {
       const label = yearLabel(year);
       if (changed('year', label)) { field('play', 'year').textContent = label; field('play', 'when').hidden = false; }
@@ -179,11 +187,13 @@ export function makeUI(on) {
     }
   }
 
-  function over({ score, best, eggs, dist, isBest, cause, line, era, eraName, year, loop = 0 }) {
+  function over({ score, best, eggs, dist, isBest, cause, line, era, eraName, year, loop = 0, secs = 0, top = 0, boosts = 0, smashed = 0 }) {
     field('over', 'score').textContent = pad(score); field('over', 'best').textContent = pad(best);
     field('over', 'eggs').textContent = eggs; field('over', 'dist').textContent = `${Math.floor(dist)} m`;
     field('over', 'cause').textContent = line || CAUSE[cause] || 'Time won this round.';
-    const at = ERA_IDS.indexOf(era);
+    const at = ERA_IDS.indexOf(era), whole = Math.floor(secs);
+    field('over', 'time').textContent = `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`; field('over', 'top').textContent = `${Math.round(top)} km/h`;
+    field('over', 'boosts').textContent = boosts; field('over', 'smashed').textContent = smashed; field('over', 'eras').textContent = Math.max(0, at) + 1 + loop * ERA_IDS.length;
     field('over', 'journey').hidden = at < 0 && !eraName;
     field('over', 'reached').textContent = `${eraName ?? ''}${year != null ? `, ${yearLabel(year)}` : ''}${loop > 0 ? ` (loop ${loop + 1})` : ''}`;
     field('over', 'journey').querySelectorAll('li').forEach((li, i) => { li.className = i < at ? 'done' : i === at ? 'here' : ''; });

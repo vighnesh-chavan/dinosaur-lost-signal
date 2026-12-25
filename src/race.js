@@ -1,14 +1,19 @@
 // Race rules on top of the solo simulation: tail boosts ("dash"), streaks, catching up, being knocked out for a moment.
 // Pure numbers. Speeds are factors on the solo speed; together they never pass TOP, which the race course is spaced for.
-export const RACE = { finish: 3300, dash: 3, down: 3, top: 1.36,
+import { LOOP_LEN } from './timeline.js';
+// a race is one full loop through time: the last rift, back to the dinosaurs, is the finish line
+export const RACE = { finish: LOOP_LEN, dash: 3, down: 3, top: 1.36,
   attack: .55, cool: 2.2, safe: 2.5, reach: 3.4, side: 3.0 };     // reach: metres ahead or behind, side: metres across
-const STREAK = .08, STREAK_EGGS = 40, CHASE = .06, CHASE_FAR = 160, DASH = .24, PER_EGG = .034, PER_PICKUP = .4;
+const STREAK = .08, STREAK_EGGS = 40, CHASE = .06, CHASE_FAR = 160, DASH = .24, PER_EGG = .034, PER_PICKUP = .4, SOLO_DASH = .3;
 
 export const newRace = () => ({ finish: RACE.finish, meter: 0, dash: 0, down: 0, slow: 0, gap: 0, done: null, attack: 0, cool: 0, safe: 0 });
 
 /** where each seat lines up: six abreast to look at, in the nearest lane for the rules */
 export const gridX = seat => (seat - 2.5) * 1.3;
 export const startLane = seat => (seat < 2 ? -1 : seat < 4 ? 0 : 1);
+
+/** the same tail boost in solo. Nothing there is spaced for the extra speed, so while it lasts the runner smashes through. */
+export const newTail = () => ({ meter: 0, dash: 0, surge: 0 });
 
 const down = (t, dt) => (t > dt ? t - dt : 0);
 const say = (G, type, more) => G.events.push({ type, ...more });
@@ -21,10 +26,19 @@ export function factor(G) {
 }
 
 export function charge(G, kind) {
-  const r = G.race, was = r.meter;
+  const r = G.race ?? G.tail, was = r.meter;
   r.meter = Math.min(1, r.meter + (kind === 'egg' ? PER_EGG : PER_PICKUP));
   if (r.meter > .999) r.meter = 1;
   if (was < 1 && r.meter === 1) say(G, 'dashready');
+}
+
+/** solo, once per step: returns the factor on the speed */
+export function tailStep(G, input, dt) {
+  const t = G.tail;
+  if (t.dash > 0) { t.dash = down(t.dash, dt); if (!t.dash) { G.grace = Math.max(G.grace, .9); say(G, 'dashend'); } }
+  if (input.dash && t.meter >= 1) { t.meter = 0; t.dash = RACE.dash; say(G, 'dash'); }
+  t.surge += ((t.dash > 0 ? 1 : 0) - t.surge) * (1 - Math.exp(-5 * dt)); if (!t.dash && t.surge < .002) t.surge = 0;
+  return 1 + SOLO_DASH * t.surge;
 }
 
 /** a hit costs speed and ends a dash */

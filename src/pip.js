@@ -1,7 +1,7 @@
 // The dinosaurs and the pteros: materials and all of the procedural animation. Models face +Z.
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { bend, makeSolid } from './world.js';
+import { bend, makeCloth } from './world.js';
 import { SPECIES } from './species.js';
 import { DASHES, ATTACKS } from './dashes.js';
 
@@ -333,7 +333,7 @@ export function makeRunner(kit, { fades = false } = {}) {
   // ---------------------------------------------------------------- outfits: rigid pieces handed to the bones while at rest
   const wardrobe = {}, capes = {};
   if (outfitScene) {
-    const cloth = soft(makeSolid());
+    const cloth = soft(makeCloth());
     model.updateMatrixWorld(true);
     for (const source of [...outfitScene.children].sort((a, b) => a.name.localeCompare(b.name))) {
       const [era, part] = source.name.split('_'), link = /^cape(\d)$/.exec(part ?? ''), bone = bones[link ? 'chest' : part];

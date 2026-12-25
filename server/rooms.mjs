@@ -2,7 +2,7 @@
 // and drop(); the clock (seconds) and randomness are passed in; the owner calls tick() about 30 times a second.
 // Everything that arrives from a client is treated as hostile.
 import { speciesId } from '../src/species.js';
-import { VERSION, RANGE } from '../src/net.js';
+import { VERSION, RANGE, CARD } from '../src/net.js';
 import { RACE } from '../src/race.js';
 import { LANE_W } from '../src/course.js';
 
@@ -43,12 +43,12 @@ export function makeRooms({ now, random, finish, countdown = LIMITS.countdown })
     players: [...race.racers.values()].map(r => ({ id: r.id, name: r.name, dino: r.dino, seat: r.seat })),
   });
   const times = race => [...race.racers.values()].filter(r => r.time !== null).sort((a, b) => a.time - b.time);
-  const finishedMsg = (race, r) => ({ t: 'finished', race: race.id, id: r.id, time: r.time, place: times(race).indexOf(r) + 1 });
+  const finishedMsg = (race, r) => ({ t: 'finished', race: race.id, id: r.id, time: r.time, place: times(race).indexOf(r) + 1, card: r.card });
 
   function endRace(room) {
     const race = room.race, rest = [...race.racers.values()].filter(r => r.time === null).sort((a, b) => a.left - b.left || b.dist - a.dist);
     const board = [...times(race), ...rest].map((r, i) => ({
-      id: r.id, name: r.name, dino: r.dino, seat: r.seat, place: i + 1, time: r.time,
+      id: r.id, name: r.name, dino: r.dino, seat: r.seat, place: i + 1, time: r.time, card: r.card,
       dist: r.time === null ? round(Math.max(0, Math.min(finish, r.dist)), 10) : finish, left: r.left,
     }));
     room.race = null;
@@ -149,7 +149,7 @@ export function makeRooms({ now, random, finish, countdown = LIMITS.countdown })
     const { room, player } = s;
     if (room.host !== player.id || room.race) return;
     if (room.players.filter(p => p.session).length < 2) return fail(s, 'other', 'It takes two to race.');
-    const racers = new Map(room.players.map(p => [p.id, { id: p.id, name: p.name, dino: p.dino, seat: p.seat, time: null, dist: 0, left: false, state: null, fresh: false, attacked: -1e9, hit: -1e9 }]));
+    const racers = new Map(room.players.map(p => [p.id, { id: p.id, name: p.name, dino: p.dino, seat: p.seat, time: null, dist: 0, left: false, card: null, state: null, fresh: false, attacked: -1e9, hit: -1e9 }]));
     room.race = { id: nextRace++, seed: Math.floor(random() * 2 ** 31), goAt: now() + countdown, racers, first: 0 };
     room.active = now();
     toRacers(room, room.race, goMsg(room.race));
@@ -166,6 +166,13 @@ export function makeRooms({ now, random, finish, countdown = LIMITS.countdown })
     r.fresh = true;
     r.dist = a[1];
     s.room.active = t;
+  }
+
+  /** the racer's own count for the score card: shown to friends, never used to decide anything */
+  function card(s, m) {
+    const race = s.room.race, r = race?.racers.get(s.player.id), a = m.a;
+    if (!r || m.r !== race.id || !Array.isArray(a) || a.length !== CARD.length || !a.every((n, i) => Number.isInteger(n) && n >= 0 && n <= CARD[i])) return;
+    r.card = a.slice();
   }
 
   /** where a racer's last report puts them now: [along, across] */
@@ -216,6 +223,7 @@ export function makeRooms({ now, random, finish, countdown = LIMITS.countdown })
     if (!s.player) return;
     switch (m.t) {
       case 's': state(s, m); break;
+      case 'card': card(s, m); break;
       case 'finish': claim(s, m); break;
       case 'hit': attack(s, m); break;
       case 'start': start(s); break;

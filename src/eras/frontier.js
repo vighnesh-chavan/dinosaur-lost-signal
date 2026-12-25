@@ -7,6 +7,7 @@ export default {
     { top: '#33306e', mid: '#c0587a', hor: '#ff9152', glow: '#ff6a2a', sun: '#ff9048', sunI: 3.0, sky: '#9a82c8', gnd: '#b0603f', hemiI: 1.3, disc: [7, 4.5], light: [-62, 25], cloud: '#ff9a78', clouds: 1, stars: .08, discSize: 1.7 },
   ],
   land: {
+    grass: { colours: ['#c8a050', '#a98a48', '#8f8a4a'], count: 1300, tall: .3, wide: 12, bare: .54 },
     tint: ['#e59a55', '#f0b96e', '#c96f42', '#f7d394'], ripple: 1, pebbles: ['#b0704a', '#8f5638', '#c98a60'],
     road: { style: 0, marks: 0, a: '#844f3b', b: '#9d6f4a', tread: '#b18259', mark: '#dcb686', berm: '#eeb878' },
     height(x, s, noise) {

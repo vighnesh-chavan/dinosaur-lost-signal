@@ -13,7 +13,7 @@ export default {
   ],
   land: {
     tint: ['#cda264', '#dfbd80', '#a38c72', '#ecd29c'], ripple: 1.3, pebbles: ['#2c262a', '#4c3e3c', '#93795c'],
-    road: { style: 1, marks: 0, a: '#54494a', b: '#736261', tread: '#c2a47a', mark: '#e8d3a8', berm: '#d4ac72' },
+    road: { wet: .16, puddles: .4, style: 1, marks: 0, a: '#54494a', b: '#736261', tread: '#c2a47a', mark: '#e8d3a8', berm: '#d4ac72' },
     height(x, s, noise) {
       const st = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }, d = Math.abs(x) - 5.4;
       const ridge = 1 - Math.abs(noise(x * .9, s + x * 1.1, 60, 1) * 2 - 1);

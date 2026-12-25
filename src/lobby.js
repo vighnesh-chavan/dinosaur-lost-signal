@@ -2,6 +2,7 @@
 // Names and anything else off the network go in through textContent or setAttribute, never as markup.
 import { SPECIES, SEAT_COLOURS, speciesId } from './species.js';
 import { LIVES, MAX_LIVES } from './physics.js';
+import qrcode from 'qrcode-generator';
 
 export const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 export const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
@@ -115,6 +116,35 @@ const finishText = s => { const c = Math.round(Math.max(0, +s || 0) * 100); retu
 const seatColour = seat => SEAT_COLOURS[seat] ?? CREAM;
 const DASH_FOR = 3, RING = 2 * Math.PI * 27;
 
+export const DASH = `<button type="button" class="dash" tabindex="-1" aria-label="Boost">
+        <span class="glow"></span>
+        <span class="well"><i></i></span>
+        <span class="face">${BOLT}<b>Boost</b></span>
+        <span class="keys"><kbd>Shift</kbd> or <kbd>E</kbd></span>
+      </button>`;
+/** keeps a boost button in step with its meter; writes only what changed */
+export function dashMeter(button) {
+  let was = '', filled = -1;
+  return { set(meter, dash, off = false) {
+    const state = off ? 'off' : dash > 0 ? 'on' : meter >= .999 ? 'full' : 'filling', fill = Math.round(Math.min(1, Math.max(0, dash > 0 ? dash / DASH_FOR : meter)) * 100);
+    if (state !== was) { was = button.dataset.state = state; button.setAttribute('aria-label', state === 'full' ? 'Boost ready' : 'Boost'); }
+    if (fill !== filled) { filled = fill; button.style.setProperty('--k', fill / 100); }
+  } };
+}
+/** acts the moment the finger lands; a keyboard or screen reader click has no detail */
+export function quick(b, act) {
+  const press = () => { act(); b.classList.remove('press'); void b.offsetWidth; b.classList.add('press'); };
+  b.addEventListener('mousedown', e => e.preventDefault());          // never takes focus, or Space would press it
+  b.addEventListener('pointerdown', e => { if (e.button > 0) return; e.preventDefault(); e.stopPropagation(); press(); });
+  b.addEventListener('click', e => { if (e.detail === 0) press(); });
+}
+/** dark squares on white, with the quiet border scanners need */
+export function qrSVG(text) {
+  const q = qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) { let w = 1; while (x + w < n && q.isDark(y, x + w)) w++; d += `M${x + 4} ${y + 4}h${w}v1h-${w}z`; x += w; }
+  return `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code with the invite link"><path fill="#fff" d="M0 0h${n + 8}v${n + 8}H0z"/><path fill="#1a0f2b" d="${d}"/></svg>`;
+}
+
 export function makeLobby({ root, on, touch }) {
   const screens = {
     friends: el('section', 'screen modal friends', `
@@ -135,9 +165,9 @@ export function makeLobby({ root, on, touch }) {
     room: el('section', 'screen modal room', `
       <div class="card scrolls">
         <header>
-          <p class="label">Room code</p>
-          <div class="code"></div>
-          <button type="button" class="btn" data-act="copy">Copy link</button>
+          <div class="invite"><p class="label">Room code</p><div class="code"></div>
+          <button type="button" class="btn" data-act="copy">Copy link</button></div>
+          <figure class="qr"><div></div><figcaption>Scan to join</figcaption></figure>
           <input class="linkbox" type="text" readonly aria-label="Invite link" hidden>
         </header>
         <ol class="seats">${`<li><i class="art"></i><span class="who"><b dir="auto"></b><small></small></span><span class="tags"><em class="host" hidden>${CROWN}Host</em><em class="you" hidden>You</em><em class="away" hidden>Away</em></span></li>`.repeat(6)}</ol>
@@ -160,12 +190,7 @@ export function makeLobby({ root, on, touch }) {
         <div class="chip shield" hidden><span>Shield up</span></div>
       </div>
       <div class="track" role="img" aria-label="Course positions"><div class="line"><div class="dots"></div>${FLAG}</div><span class="togo"></span></div>
-      <button type="button" class="dash" tabindex="-1" aria-label="Boost">
-        <span class="glow"></span>
-        <span class="well"><i></i></span>
-        <span class="face">${BOLT}<b>Boost</b></span>
-        <span class="keys"><kbd>Shift</kbd> or <kbd>E</kbd></span>
-      </button>
+      ${DASH}
       <button type="button" class="hit" tabindex="-1" aria-label="Attack">
         <svg class="ring" viewBox="0 0 60 60" aria-hidden="true"><circle class="bed" cx="30" cy="30" r="27"/><circle class="arc" cx="30" cy="30" r="27" transform="rotate(-90 30 30)" stroke-dasharray="${RING.toFixed(1)}"/></svg>
         <span class="face">${SWIPE}<b>Attack</b></span>
@@ -176,7 +201,7 @@ export function makeLobby({ root, on, touch }) {
       <div class="card scrolls">
         <header><h2></h2><p class="status" role="status"></p></header>
         <ol class="steps">${[2, 1, 3].map(n => `<li class="p${n}"><i class="art"></i><b class="name" dir="auto"></b><span class="time"></span><span class="block">${n}</span></li>`).join('')}</ol>
-        <ol class="rest"></ol>
+        <div class="rest"><table><caption>Score card</caption><thead><tr><th></th><th class="who">Runner</th><th>Time</th><th class="gap">Gap</th><th>Eggs</th><th>Boosts</th><th>Hits</th><th>Outs</th><th class="top">Top km/h</th></tr></thead><tbody></tbody></table></div>
         <footer>
           <p class="waiting" role="status"></p>
           <button type="button" class="btn primary" data-act="again">Race again</button>
@@ -241,7 +266,7 @@ export function makeLobby({ root, on, touch }) {
   let link = '', roomCode = null, copyTimer = 0;
   set(copyBtn, copyLabel);
   function room({ code = '', link: url = '', players = [], you, host, racing = false, dinos = SPECIES, dino } = {}) {
-    link = url || '';
+    if (url !== link) { link = url || ''; q('room', '.qr div').innerHTML = link ? qrSVG(link) : ''; }
     if (code !== roomCode) { roomCode = code; set(q('room', '.code'), code); linkbox.hidden = true; }
     if (!linkbox.hidden && linkbox.value !== link) linkbox.value = link;
     rows.forEach((r, seat) => {
@@ -275,7 +300,7 @@ export function makeLobby({ root, on, touch }) {
   const hud = { place: q('race', '.place b'), ord: q('race', '.place sup'), of: q('race', '.place span'), box: q('race', '.place'), clock: q('race', '.clock'), speed: q('race', '.speed'),
     lives: q('race', '.lives'), streak: q('race', '.streak'), streakN: q('race', '.streak b'), magnet: q('race', '.magnet'), magnetBar: q('race', '.magnet i'), shield: q('race', '.shield'),
     dots: q('race', '.dots'), togo: q('race', '.togo'), dash: q('race', '.dash'), hit: q('race', '.hit'), arc: q('race', '.arc'), down: q('race', '.down'), downN: q('race', '.down b') };
-  const hearts = [...hud.lives.children]; let had = 0;
+  const hearts = [...hud.lives.children], boostBar = dashMeter(hud.dash); let had = 0;
   const dots = new Map(); let stamp = 0;
   function dot(r) {
     let d = dots.get(r.id);
@@ -304,10 +329,7 @@ export function makeLobby({ root, on, touch }) {
     const mag = Math.ceil(Math.min(1, Math.max(0, (power?.magnet ?? 0) / 8)) * 100);
     if (changed('magnet', mag)) { hud.magnet.hidden = !mag; hud.magnetBar.style.transform = `scaleX(${mag / 100})`; }
     if (changed('shield', power?.shield > 0)) hud.shield.hidden = !(power?.shield > 0);
-    const state = down > 0 ? 'off' : dash > 0 ? 'on' : meter >= .999 ? 'full' : 'filling';
-    if (changed('state', state)) { hud.dash.dataset.state = state; hud.dash.setAttribute('aria-label', state === 'full' ? 'Boost ready' : 'Boost'); }
-    const fill = Math.round(Math.min(1, Math.max(0, dash > 0 ? dash / DASH_FOR : meter)) * 100);
-    if (changed('fill', fill)) hud.dash.style.setProperty('--k', fill / 100);
+    boostBar.set(meter, dash, down > 0);
     const swing = down > 0 ? 'off' : attack < .999 ? 'wait' : near ? 'near' : 'ready';
     if (changed('swing', swing)) { hud.hit.dataset.state = swing; hud.hit.setAttribute('aria-label', swing === 'near' ? 'Attack, somebody is in reach' : 'Attack'); }
     const wound = Math.round(Math.min(1, Math.max(0, attack)) * 30);
@@ -331,13 +353,7 @@ export function makeLobby({ root, on, touch }) {
     const togo = lead ? Math.max(0, Math.ceil((finish - lead.dist) / 10) * 10) : 0;
     if (changed('togo', togo)) hud.togo.textContent = togo ? `${togo} m to go` : 'Finish!';
   }
-  // Both buttons act the moment the finger lands; a keyboard or screen reader click has no detail.
-  for (const [b, act] of [[hud.dash, 'dash'], [hud.hit, 'attack']]) {
-    const press = () => { on[act](); b.classList.remove('press'); void b.offsetWidth; b.classList.add('press'); };
-    b.addEventListener('mousedown', e => e.preventDefault());          // never takes focus, or Space would press it
-    b.addEventListener('pointerdown', e => { if (e.button > 0) return; e.preventDefault(); e.stopPropagation(); press(); });
-    b.addEventListener('click', e => { if (e.detail === 0) press(); });
-  }
+  quick(hud.dash, () => on.dash()); quick(hud.hit, () => on.attack());
 
   // ---- countdown: 3, 2, 1, then 0 for Go
   let counting = null, countTimer = 0;
@@ -355,8 +371,8 @@ export function makeLobby({ root, on, touch }) {
   // ---- podium
   const steps = [...screens.podium.querySelectorAll('.steps li')].map(li => ({ li, rank: +li.className.slice(1), art: li.querySelector('.art'), name: li.querySelector('.name'), time: li.querySelector('.time'), id: null, dino: null }));
   steps.sort((a, b) => a.rank - b.rank);
-  const rest = q('podium', '.rest'), lines = new Map(); let order = '';
-  const result = (p, over) => (p.time != null ? finishText(p.time) : p.left ? 'Left' : over ? `${Math.floor(p.dist ?? 0)} m` : `running, ${Math.floor(p.dist ?? 0)} m`);
+  const sheet = q('podium', '.rest tbody'), lines = new Map(); let order = '';
+  const result = (p, over) => (p.time != null ? finishText(p.time) : p.left ? 'Left' : `${Math.floor(p.dist ?? 0)} m`);
   function podium({ board = [], you, host, over = false } = {}) {
     const byPlace = (a, b) => (a.place ?? 99) - (b.place ?? 99);
     const rank = p => (p.time != null ? 0 : p.left ? 2 : 1);
@@ -370,17 +386,23 @@ export function makeLobby({ root, on, touch }) {
       s.li.style.setProperty('--seat', p ? seatColour(p.seat) : '#6a548c');
       set(s.name, p ? String(p.name ?? '') : '?'); set(s.time, p ? result(p, over) : '');
     });
-    const others = all.filter(p => !top.includes(p));
-    for (const [id, l] of lines) if (!others.some(p => p.id === id)) { l.li.remove(); lines.delete(id); order = ''; }
-    for (const p of others) {
+    // the whole score card: everybody, with the best of each column picked out
+    for (const [id, l] of lines) if (!all.some(p => p.id === id)) { l.tr.remove(); lines.delete(id); order = ''; }
+    const best = [0, 1, 2, 5].map(i => [i, Math.max(1, ...all.map(p => p.card?.[i] ?? 0))]), first = Math.min(...all.map(p => p.time ?? Infinity));
+    for (const p of all) {
       let l = lines.get(p.id);
-      if (!l) { const li = el('li', null, '<span class="n"></span><i></i><b dir="auto"></b><span class="time"></span>'); l = { li, n: li.children[0], name: li.children[2], time: li.children[3] }; lines.set(p.id, l); }
-      l.li.style.setProperty('--seat', seatColour(p.seat)); l.li.classList.toggle('mine', p.id === you); l.li.classList.toggle('left', !!p.left);
+      if (!l) {
+        const tr = el('tr', null, '<td class="n"></td><th class="who" scope="row"><i></i><b dir="auto"></b></th><td class="time"></td><td class="gap"></td><td></td><td></td><td></td><td></td><td class="top"></td>'), c = tr.children;
+        l = { tr, n: c[0], art: tr.querySelector('i'), name: tr.querySelector('b'), time: c[2], gap: c[3], cells: { 0: c[4], 1: c[5], 2: c[6], 4: c[7], 5: c[8] }, dino: null }; lines.set(p.id, l);
+      }
+      const dino = speciesId(p.dino); if (dino !== l.dino) { l.dino = dino; l.art.innerHTML = dinoSVG(dino); }
+      l.tr.style.setProperty('--seat', seatColour(p.seat)); l.tr.classList.toggle('mine', p.id === you); l.tr.classList.toggle('left', !!p.left);
       set(l.n, over || p.time != null ? String(p.place ?? '') : p.left ? '-' : '…'); set(l.name, String(p.name ?? '')); set(l.time, result(p, over));
+      set(l.gap, p.time == null ? '' : p.time === first ? 'winner' : `+${(p.time - first).toFixed(2)}`);
+      for (const i in l.cells) { set(l.cells[i], p.card ? String(p.card[i]) : '–'); const top = best.find(b => b[0] === +i); l.cells[i].classList.toggle('peak', !!top && p.card?.[i] === top[1]); }
     }
-    const next = JSON.stringify(others.map(p => p.id));
-    if (next !== order) { order = next; rest.append(...others.map(p => lines.get(p.id).li)); }
-    rest.hidden = !others.length;
+    const next = JSON.stringify(all.map(p => p.id));
+    if (next !== order) { order = next; sheet.append(...all.map(p => lines.get(p.id).tr)); }
     const running = board.filter(p => p.time == null && !p.left).length, me = board.find(p => p.id === you);
     set(q('podium', 'h2'), me?.time != null && me.place === 1 ? 'You win!' : over ? 'Results' : 'Finish line');
     set(q('podium', '.status'), over ? (me?.place ? `You came ${me.place}${ordinal(me.place)} of ${board.length}` : 'Race over') : running ? `${running} still running` : 'Waiting for the last results');

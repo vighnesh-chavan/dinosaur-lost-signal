@@ -21,8 +21,9 @@ export default {
     { top: '#2a1a3c', mid: '#9c343c', hor: '#f4713c', glow: '#ff4418', sun: '#ff9456', sunI: 3.1, sky: '#c496c4', gnd: '#8a5c38', hemiI: 1.75, disc: [-9, 4.5], light: [-44, 36], cloud: '#5a2440', clouds: 1, stars: .12, discSize: 1.8, haze: .36, glowPower: 2.1 },
   ],
   land: {
+    grass: { colours: ['#3f8a24', '#6aa62a', '#2c6a20', '#8fae34'], count: 4200, tall: .46, wide: 11, bare: .3 },
     tint: ['#2f6c22', '#628c1e', '#3c4a1e', '#2c5420'], ripple: 0, pebbles: ['#6a5a40', '#4c4430', '#5f7a30'],
-    road: { style: 0, marks: 0, a: '#41291c', b: '#5c3f2a', tread: '#6e4c32', mark: '#8f9462', berm: '#4c4a22', verge: .1 },
+    road: { wet: .2, puddles: .8, style: 0, marks: 0, a: '#41291c', b: '#5c3f2a', tread: '#6e4c32', mark: '#8f9462', berm: '#4c4a22', verge: .1 },
     height,
   },
   //      model, azimuth, distance, scale, extra haze

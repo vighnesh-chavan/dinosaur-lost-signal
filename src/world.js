@@ -6,15 +6,23 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export const bendUniforms = { bendX: { value: 0 }, bendY: { value: .00045 } };
 
 const bent = new WeakSet();              // not userData: clone() copies that but not the patch
+// the haze lights up towards the sun, as real air does. airSun: towards it, in view space
+export const airUniforms = { airSun: { value: new THREE.Vector3(0, 0, -1) }, airGlow: { value: new THREE.Color(0) } };
+const AIR = `#ifdef USE_FOG
+  { float fogFactor = smoothstep(fogNear, fogFar, vFogDepth), into = max(dot(normalize(-vViewPosition), airSun), 0.0);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + airGlow * (pow(into, 8.0) * 0.12 + pow(into, 40.0) * 0.1), fogFactor);
+    gl_FragColor.rgb += airGlow * pow(into, 5.0) * 0.16 * smoothstep(6.0, 90.0, vFogDepth) * (1.0 - fogFactor); }
+#endif`;
 export function bend(material) {
   if (bent.has(material)) return material;
   const before = material.onBeforeCompile, key = material.customProgramCacheKey;
   const prior = before === THREE.Material.prototype.onBeforeCompile ? '' : key.call(material);
   material.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer);
-    Object.assign(shader.uniforms, bendUniforms);
+    Object.assign(shader.uniforms, bendUniforms, airUniforms);
     shader.vertexShader = 'uniform float bendX, bendY;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       { float far = max(-mvPosition.z - 14.0, 0.0); mvPosition.xy -= vec2(bendX, bendY) * far * far; gl_Position = projectionMatrix * mvPosition; }`);
+    if (this.fog && (this.isMeshLambertMaterial || this.isMeshStandardMaterial)) shader.fragmentShader = 'uniform vec3 airSun, airGlow;\n' + shader.fragmentShader.replace('#include <fog_fragment>', AIR);
   };
   material.customProgramCacheKey = () => 'bend|' + prior;
   bent.add(material);
@@ -49,7 +57,39 @@ export function glowing(m) {
   m.customProgramCacheKey = () => 'glowing';
   return m;
 }
-export const makeSolid = () => bend(glowing(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+/** fine grain and bumps on everything built or grown, sunlight through leaves, and a breath of sky on edges.
+ *  Placed by where a thing stands on the course, so it must not be used on anything that runs. */
+export const detailUniforms = { grain: { value: null }, travel: { value: 0 } };
+const BUMP = `vec3 bumped(vec3 n, float h, float k){ vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition), a = cross(py, n), b = cross(n, px); float det = dot(px, a);
+    vec3 g = sign(det) * (dFdx(h) * a + dFdy(h) * b); return normalize(abs(det) * n + g * k); }\n`;
+function detailed(m) {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = function (sh, r) {
+    before.call(this, sh, r); Object.assign(sh.uniforms, detailUniforms);
+    sh.vertexShader = 'uniform float travel; varying vec3 vOn;\n' + sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
+      { vec4 w = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        w = instanceMatrix * w;
+      #endif
+        w = modelMatrix * w; vOn = vec3(w.x, w.y, w.z - travel); }`);
+    sh.fragmentShader = 'uniform sampler2D grain; varying vec3 vOn;\n' + sh.fragmentShader.replace('void main() {', BUMP + 'void main() {')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      float leaf = smoothstep(0.0, 0.05, vColor.g - max(vColor.r, vColor.b));
+      { vec3 fn = abs(cross(dFdx(vOn), dFdy(vOn))); vec2 q = fn.y > max(fn.x, fn.z) ? vOn.xz : fn.x > fn.z ? vOn.zy : vOn.xy;
+        vec3 t = texture2D(grain, q / 5.0).rgb, t2 = texture2D(grain, q / 1.25).rgb; float near = 1.0 - smoothstep(10.0, 46.0, vViewPosition.z), h = t.g * 0.35 + t2.r * 0.4 + t2.b * 0.35;
+        diffuseColor.rgb *= 1.0 + ((t.r - 0.5) * 0.34 + (h - 0.55) * 0.55 * near) * vColor.a;
+        normal = bumped(normal, h, 0.05 * near * (1.0 - 0.6 * leaf) * vColor.a); }`)
+      .replace('#include <opaque_fragment>', `{ vec3 toEye = normalize(vViewPosition); float edge = pow(1.0 - saturate(abs(dot(normal, toEye))), 4.0);
+        outgoingLight += diffuseColor.rgb * airGlow * leaf * (0.10 + 0.75 * pow(max(dot(-toEye, airSun), 0.0), 3.0));      // leaves against the light
+        outgoingLight += fogColor * edge * 0.10; }
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => key + 'detailed';
+  return m;
+}
+const plainSolid = () => glowing(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+export const makeSolid = () => bend(detailed(plainSolid()));
+export const makeCloth = () => bend(plainSolid());          // for what moves: no grain sliding over it
 
 // ---------------------------------------------------------------- textures and shaders
 function noiseTexture() {                      // tiling: R coarse blotches, G fine grain, B pebble cells
@@ -71,7 +111,7 @@ function noiseTexture() {                      // tiling: R coarse blotches, G f
 // Road styles: 0 dirt, 1 big stone slabs, 2 cobbles, 3 asphalt, 4 metal panels. Marks: 0 flagstones, 1 painted dashes, 2 glowing strips, 3 none (ruts only).
 function groundMaterial(tex) {
   const u = { grain: { value: tex }, roadA: { value: new THREE.Color() }, roadB: { value: new THREE.Color() }, tread: { value: new THREE.Color() }, mark: { value: new THREE.Color() }, berm: { value: new THREE.Color() },
-    style: { value: 0 }, marks: { value: 0 }, ripple: { value: 1 }, verge: { value: 0 }, glowPower: glowUniform };
+    style: { value: 0 }, marks: { value: 0 }, skyTop: { value: new THREE.Color() }, shine: { value: 0 }, ripple: { value: 1 }, verge: { value: 0 }, glowPower: glowUniform };
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
@@ -79,7 +119,7 @@ function groundMaterial(tex) {
     // every pattern repeats a whole number of times in PERIOD (480 m), so there is no jump when the course wraps
     sh.fragmentShader = `uniform sampler2D grain; uniform vec3 roadA, roadB, tread, mark, berm; uniform float style, marks, ripple, verge, glowPower; varying vec2 vCourse;
       float cell(vec2 p){ return fract(sin(dot(mod(p, 480.0), vec2(127.1, 311.7))) * 43758.5453); }
-      vec3 lit = vec3(0.0);\n` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 lit = vec3(0.0); float relief = 0.0, polish = 0.0; uniform vec3 skyTop; uniform float shine;\n` + sh.fragmentShader.replace('void main() {', BUMP + 'void main() {').replace('#include <color_fragment>', `#include <color_fragment>
       {
         float x = vCourse.x, s = vCourse.y, ax = abs(x), fx = fwidth(x) + 0.001, fs = fwidth(s) + 0.001;
         vec3 broad = texture2D(grain, vec2(x / 30.0, s / 30.0)).rgb;
@@ -128,10 +168,22 @@ function groundMaterial(tex) {
         }
         c *= 1.0 - 0.28 * smoothstep(3.3, 4.0, ax) * rough;
         land = mix(land, berm * (0.85 + 0.3 * fine.g), (1.0 - smoothstep(4.25 + verge, 5.1 + verge * 1.02, edge)) * (rough > 0.5 ? 0.6 : 1.0));
+        vec3 close = texture2D(grain, vec2(x / 1.5, s / 1.5)).rgb; float nearby = 1.0 - smoothstep(0.02, 0.16, fs);        // grit and clods up close
+        relief = (fine.g * 0.35 + fine.b * 0.3 + close.r * 0.35 + close.b * 0.3) * nearby; float grit = (close.b * 0.5 + close.g * 0.5 - 0.5) * nearby;
+        c *= 1.0 + grit * (style > 2.5 ? 0.16 : 0.42); land *= 1.0 + grit * 0.5;
+        polish = road * (style < 0.5 ? 0.10 : style < 2.5 ? 0.28 : 0.55 + 0.45 * smoothstep(0.45, 0.7, broad.r)) * (0.75 + 0.5 * fine.r);
+        relief *= mix(1.0, style > 2.5 ? 0.25 : 0.8, road);
         diffuseColor.rgb = mix(land, c, road);
-      }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += lit;');
+      }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += lit;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = bumped(normal, relief, 0.055);')
+      .replace('#include <opaque_fragment>', `{ vec3 toEye = normalize(vViewPosition), r = reflect(-toEye, normal), up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        float graze = 0.05 + 0.95 * pow(1.0 - saturate(dot(normal, toEye)), 4.0), h = saturate(dot(r, up));
+        vec3 seen = mix(fogColor + airGlow * pow(max(dot(r, airSun), 0.0), 10.0) * 0.8, skyTop, smoothstep(0.0, 0.45, h));      // the sky, mirrored in the road
+        outgoingLight = mix(outgoingLight, seen, graze * polish * shine);
+        outgoingLight += reflectedLight.directDiffuse * pow(max(dot(r, airSun), 0.0), 60.0) * polish * 3.0; }
+      #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'ground2';
+  m.customProgramCacheKey = () => 'ground3';
   bend(m); m.userData.u = u; return m;
 }
 
@@ -225,12 +277,37 @@ function pebbleGeometry() {
   const g = new THREE.IcosahedronGeometry(1, 0), n = g.attributes.position.count; g.deleteAttribute('uv');
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4)); g.userData = { radius: 1, base: 1, half: [1, 1] }; return g;
 }
+const windUniform = { value: 0 };
+function tuftGeometry() {                      // five bent blades
+  const pos = [], nor = [], index = [];
+  for (let b = 0; b < 5; b++) {
+    const a = b * 2.4, r = .05 + b * .022, cx = Math.cos(a) * r, cz = Math.sin(a) * r, dx = Math.cos(a + 1.3), dz = Math.sin(a + 1.3), lean = .16 + b * .06, h = 1 - b * .1, o = pos.length / 3;
+    for (const [w, y] of [[.045, 0], [.036, .5], [0, 1]]) for (const s of w ? [-1, 1] : [0]) { pos.push(cx + dx * w * s + Math.cos(a) * lean * y * y, y * h, cz + dz * w * s + Math.sin(a) * lean * y * y); nor.push(Math.cos(a) * .3, 1, Math.sin(a) * .3); }
+    index.push(o, o + 1, o + 3, o, o + 3, o + 2, o + 2, o + 3, o + 4);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(index); return g;
+}
+function lawnMaterial() {
+  const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.wind = windUniform;
+    sh.vertexShader = 'attribute vec4 spot, look; uniform float wind; varying vec3 vTone;\n' + sh.vertexShader.replace('#include <begin_vertex>', `
+      float cs = cos(spot.w), sn = sin(spot.w), gone = 1.0 - smoothstep(40.0, 58.0, -(modelMatrix * vec4(0.0, 0.0, spot.z, 1.0)).z);
+      vec3 transformed = vec3(position.x * cs - position.z * sn, position.y, position.x * sn + position.z * cs) * vec3(look.w * 1.6, look.w * gone, look.w * 1.6);
+      float gust = sin(wind * 2.1 + spot.x * 0.5 + spot.z * 0.35) * 0.6 + sin(wind * 5.3 + spot.w * 6.0) * 0.25; transformed.xz += vec2(0.55, 0.2) * gust * position.y * position.y * look.w * 0.5;
+      transformed += spot.xyz; vTone = look.rgb * (0.38 + 0.8 * position.y);`);
+    sh.fragmentShader = 'varying vec3 vTone;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= vTone;').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')
+      .replace('#include <opaque_fragment>', 'outgoingLight += vTone * airGlow * (0.05 + 0.7 * pow(max(dot(normalize(-vViewPosition), airSun), 0.0), 4.0));\n#include <opaque_fragment>');
+  };
+  m.customProgramCacheKey = () => 'lawn'; return bend(m);
+}
 const COLOURS = ['top', 'mid', 'hor', 'glow', 'sun', 'sky', 'gnd', 'cloud', 'disc2Col'];
 const SKY = { cloud: '#ffffff', clouds: .7, stars: 0, moon: 0, discSize: 1, sunI: 3, hemiI: 1.3, haze: .42, glowPower: 1, disc2: null, disc2Col: '#ffffff' };
 
 export function makeWorld(scene, renderer, eras /* [{ def, models: {name: Mesh} }] */, { lite = false } = {}) {
-  const tex = noiseTexture(), fog = scene.fog = new THREE.Fog('#ffcf96', 40, 225), ground = groundMaterial(tex), solid = makeSolid(), pebble = pebbleGeometry();
+  const tex = noiseTexture(), fog = scene.fog = new THREE.Fog('#ffcf96', 40, 225), ground = groundMaterial(tex), solid = makeSolid(), cloth = makeCloth(), pebble = pebbleGeometry(), tuft = tuftGeometry(), lawnMat = lawnMaterial();
 
+  detailUniforms.grain.value = tex;
   const sun = new THREE.DirectionalLight('#fff', 3), hemi = new THREE.HemisphereLight('#fff', '#a75', 1.2);
   sun.castShadow = true; const size = lite ? 1024 : 2048; sun.shadow.mapSize.set(size, size);
   sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 1.6;
@@ -246,13 +323,13 @@ export function makeWorld(scene, renderer, eras /* [{ def, models: {name: Mesh} 
   // far silhouettes: never bent, hazed by hand
   const haze = { value: .5 }, farMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   farMat.onBeforeCompile = sh => {
-    sh.uniforms.haze = haze; sh.uniforms.glowPower = glowUniform;
+    Object.assign(sh.uniforms, airUniforms, { haze, glowPower: glowUniform });
     sh.vertexShader = 'attribute float layer; varying float vLayer, vUp;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvLayer = layer; vUp = (modelMatrix * vec4(transformed, 1.0)).y;');
-    sh.fragmentShader = 'uniform float haze, glowPower; varying float vLayer, vUp;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb;')
+    sh.fragmentShader = 'uniform vec3 airSun, airGlow; uniform float haze, glowPower; varying float vLayer, vUp;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * (1.0 - vColor.a) * glowPower;')
-      .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(haze + vLayer + 0.55 * (1.0 - smoothstep(-6.0, 34.0, vUp)), 0.0, 1.0));');
+      .replace('#include <fog_fragment>', 'float into = max(dot(normalize(-vViewPosition), airSun), 0.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + airGlow * (pow(into, 8.0) * 0.12 + pow(into, 40.0) * 0.1), clamp(haze + vLayer + 0.55 * (1.0 - smoothstep(-6.0, 34.0, vUp)), 0.0, 1.0));');
   };
-  farMat.customProgramCacheKey = () => 'far2';
+  farMat.customProgramCacheKey = () => 'far3';
 
   const half = [0, 1.3, 2.6, 3.9, 4.6, 5.4, 6.4, 7.6, 9, 10.6, 12.4, 14.5, 17, 20, 23.5, 27.5, 32, 37, 43, 50, 58, 68, 80, 95, 115, 145, 190, 260];
   const XS = [...half.slice(1).reverse().map(v => -v), ...half], RUN = lite ? 16 : 24;
@@ -291,6 +368,21 @@ export function makeWorld(scene, renderer, eras /* [{ def, models: {name: Mesh} 
       let i = 0; while (i < nx - 2 && XS[i + 1] < x) i++;
       const j = Math.floor(s / step), u = clamp01((x - XS[i]) / (XS[i + 1] - XS[i])), w = s / step - j, a = at(i, j), f = at(i + 1, j + 1);
       return u > w ? a + (at(i + 1, j) - a) * u + (f - at(i + 1, j)) * w : a + (f - at(i, j + 1)) * u + (at(i, j + 1) - a) * w;
+    }
+
+    // ---- grass: thousands of blades that lean with the wind, one patch per chunk, drawn only near by
+    const lawns = [];
+    if (land.grass && !lite) for (let k = 0; k < COUNT; k++) {
+      const G = land.grass, r = rng(k * 6151 + 5), n = Math.round(G.count ?? 2600), spot = new Float32Array(n * 4), look = new Float32Array(n * 4), hue = G.colours.map(x => new THREE.Color(x)); let m = 0;
+      for (let i = 0; i < n; i++) {
+        const side = r() < .5 ? -1 : 1, x = side * ((G.from ?? 4.5) + r() ** 1.7 * (G.wide ?? 9)), along = r() * CHUNK, s = k * CHUNK + along;
+        if (noise(x, s, 5, 11) < (G.bare ?? .3)) continue;                       // it grows in patches
+        const tall = (.6 + r() * .8) * (G.tall ?? .32) * smooth(4.2, 6.2, Math.abs(x) + .6); c.copy(hue[Math.floor(r() * hue.length)]).multiplyScalar(.75 + r() * .5);
+        spot.set([x, groundY(x, s) - .02, -along, r() * TAU], m * 4); look.set([c.r, c.g, c.b, tall], m * 4); m++;
+      }
+      const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', tuft.attributes.position); g.setAttribute('normal', tuft.attributes.normal); g.setIndex(tuft.index);
+      g.setAttribute('spot', new THREE.InstancedBufferAttribute(spot.slice(0, m * 4), 4)); g.setAttribute('look', new THREE.InstancedBufferAttribute(look.slice(0, m * 4), 4)); g.instanceCount = m;
+      const lawn = new THREE.Mesh(g, lawnMat); lawn.receiveShadow = true; lawn.frustumCulled = false; group.add(lawn); lawns.push(lawn);
     }
 
     // ---- far ring
@@ -350,6 +442,7 @@ export function makeWorld(scene, renderer, eras /* [{ def, models: {name: Mesh} 
     place(1);
     function scroll(dist) {
       floors.forEach((f, k) => { const ahead = mod(k * CHUNK - dist + 160, PERIOD) - 160; f.position.z = -ahead; f.visible = ahead < 235 && ahead > -CHUNK - 14; });
+      lawns.forEach((f, k) => { const ahead = mod(k * CHUNK - dist + 160, PERIOD) - 160; f.position.z = -ahead; f.visible = grassOn && ahead < 62 && ahead > -CHUNK - 8; });
       for (const set of sets.values()) {
         let a = 0, b = 0; const A = set.near.instanceMatrix.array, B = set.away.instanceMatrix.array, CA = set.near.instanceColor.array, CB = set.away.instanceColor.array;
         for (const it of set.items) {
@@ -360,9 +453,10 @@ export function makeWorld(scene, renderer, eras /* [{ def, models: {name: Mesh} 
           for (const [attr, w] of [[im.instanceMatrix, 16], [im.instanceColor, 3]]) { attr.clearUpdateRanges(); attr.addUpdateRange(0, n * w); attr.needsUpdate = true; } }
       }
     }
-    const extra = def.extra?.({ THREE, group, far, models, solid, bend, makeSolid, scene, lite, PERIOD });
+    const extra = def.extra?.({ THREE, group, far, models, solid: cloth, bend, makeSolid: makeCloth, scene, lite, PERIOD });
     return { def, group, far, keys, road, place, scroll, extra };
   }
+  let grassOn = true;
   const built = eras.map(makeEra);
 
   // ------------------------------------------------ per frame
@@ -391,16 +485,19 @@ export function makeWorld(scene, renderer, eras /* [{ def, models: {name: Mesh} 
   function setEra(i) {
     const E = built[i]; if (E === on) return; if (on) on.group.visible = false; on = E; E.group.visible = true;
     const u = ground.userData.u, r = E.def.land.road; u.roadA.value.copy(E.road.a); u.roadB.value.copy(E.road.b); u.tread.value.copy(E.road.tread); u.mark.value.copy(E.road.mark); u.berm.value.copy(E.road.berm);
-    u.style.value = r.style; u.marks.value = r.marks; u.ripple.value = E.def.land.ripple ?? 0; u.verge.value = r.verge ?? 0; [fog.near, fog.far] = E.def.fog ?? [40, 225];
+    u.style.value = r.style; u.marks.value = r.marks; u.ripple.value = E.def.land.ripple ?? 0; u.verge.value = r.verge ?? 0; u.shine.value = r.shine ?? 1; [fog.near, fog.far] = E.def.fog ?? [40, 225];
   }
   /** u: 0..1 progress through the era, moves its sky from the first key to the second */
   function update(dist, u, dt = 0, playerX = 0) {
     time += dt; paint(on, u); aimShadow(dist);
+    windUniform.value = time; detailUniforms.travel.value = mod(dist, PERIOD); ground.userData.u.skyTop.value.copy(skyU.mid.value).lerp(skyU.top.value, .5);
     skyU.time.value = time; skyU.drift.value = mod(time * .0016 + dist * .00002, 5);
     bendUniforms.bendX.value = .00034 * Math.sin(dist / 190) * smooth(30, 200, dist);
     on.scroll(dist); on.far.position.set(playerX * .5, 0, 45 * (1 - Math.cos(dist / 700))); on.far.rotation.y = .05 * Math.sin(dist / 900);
     on.extra?.({ time, dt, dist, u, playerX });
   }
+  /** once the camera stands: where the light in the air comes from, as seen */
+  function air(camera) { airUniforms.airSun.value.copy(now.disc).transformDirection(camera.matrixWorldInverse); airUniforms.airGlow.value.copy(skyU.glow.value).multiplyScalar(1 - .7 * skyU.moon.value); }
   setEra(0); update(0, 0);
-  return { update, setEra, sun, hemi, fog, skyU, solid, get count() { return built.length; }, setSeed(seed) { seed = Math.floor(seed) | 0; for (const E of built) E.place(seed); } };
+  return { update, setEra, air, get wet() { return on.def.land.road.wet ?? 0; }, get puddles() { return on.def.land.road.puddles ?? 1; }, get rays() { return (1 - skyU.moon.value) * smooth(-.03, .06, now.disc.y); }, grass(on) { grassOn = on; }, disc: now.disc, sun, hemi, fog, skyU, solid, get count() { return built.length; }, setSeed(seed) { seed = Math.floor(seed) | 0; for (const E of built) E.place(seed); } };
 }
