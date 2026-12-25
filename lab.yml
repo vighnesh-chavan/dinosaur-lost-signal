@@ -1,0 +1,13 @@
+# Coditas Lab: https://lost-signal.coditas.net (public, no login)
+version: 1
+name: lost-signal
+runtime: node22
+size: small
+build:
+  install: npm ci
+  command: npm run build        # src + assets -> lost-signal.html
+services:
+  web:
+    start: node server.mjs
+    port: 3000
+    healthcheck: /health
