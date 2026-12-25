@@ -5,10 +5,13 @@
   "scripts": {
     "models": "sh blender/build.sh",
     "build": "node build.mjs",
-    "test": "node --test test/game.test.mjs"
+    "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
     "three": "^0.188.0"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
   }
 }
