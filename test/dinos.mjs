@@ -11,9 +11,9 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStan
 const all = []; let i = 0;
 for (const [id, b] of Object.entries({ pip, raptor, trex, trike, stego, para })) { const g = await load(b), kit = makeKit(id, g.scene, null), run = makeRunner(kit), root = new THREE.Group(); run.root.rotation.y = Math.PI; root.add(run.root); root.position.x = (i++ - 2.5) * 2.1; scene.add(root); all.push({ id, run, root, boost: makeBoost(root, id) }); }
 /** poses all six: secs of animation, then one picture. from: 'back' | 'front' | 'side'. only: one id */
-window.pose = ({ mode = 'run', secs = 1, dash = 0, attack = 0, side = 1, from = 'back', only, speed = 26, vy = 0 }) => {
+window.pose = ({ mode = 'run', secs = 1, dash = 0, attack = 0, side = 1, from = 'back', only, speed = 26, vy = 0, hurt = 0 }) => {
   const dt = 1 / 60; for (const a of all) { a.root.visible = !only || a.id === only;
-    for (let k = 0, n = Math.round(secs / dt); k < n; k++) { const at = attack ? Math.max(.001, 1 - attack * (k + 1) / n) : 0; a.run.update(dt, { mode, speed, vy, t: k * dt, dash, attack: at, side }); scene.updateMatrixWorld(); a.boost.update(dt, k * dt, dash > 0, a.run); a.boost.attack(at ? 1 - at : -1, side); } }
+    for (let k = 0, n = Math.round(secs / dt); k < n; k++) { const at = attack ? Math.max(.001, 1 - attack * (k + 1) / n) : 0; a.run.update(dt, { mode, speed, vy, t: k * dt, dash, attack: at, side, hurt }); scene.updateMatrixWorld(); a.boost.update(dt, k * dt, dash > 0, a.run); a.boost.attack(at ? 1 - at : -1, side); } }
   const x = only ? all.find(a => a.id === only).root.position.x : 0, d = only ? 6 : 14;
   cam.position.set(x + (from === 'side' ? d : 0), only ? 2.6 : 4, from === 'back' ? d : from === 'front' ? -d : 0); cam.lookAt(x, .95, 0); r.render(scene, cam); return r.info.render.triangles; };
 pose({}); window.ready = true;

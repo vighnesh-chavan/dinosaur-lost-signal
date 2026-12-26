@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { connect as tcp } from 'node:net';
 import { request } from 'node:http';
 import { gunzipSync } from 'node:zlib';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { makeNet } from '../src/net.js';
 import { makeRooms } from '../server/rooms.mjs';
 import { startServer } from '../server/app.mjs';
@@ -142,6 +145,7 @@ test('out-of-range numbers are clamped on the way out, so a finisher still moves
   s.run(1, () => a.net.send(state({ dist: 80, mode: 'cheer', grace: 99, attack: 7, speed: 1e9 })));
   const [r] = b.net.rivals();
   assert.deepEqual([r.mode, r.grace], ['cheer', 10]); assert.ok(r.dist >= 80);
+  s.run(1, () => a.net.send(state({ dist: 81, mode: 'hurt' }))); assert.equal(b.net.rivals()[0].mode, 'hurt', 'others see a limp');
 });
 
 test('an attack reaches everybody', () => {
@@ -247,7 +251,8 @@ const upgrade = (port, headers, path = '/ws') => new Promise((done, fail) => {
 });
 
 test('real server: the page as before, origins, oversize, a two-player race, clean close', async () => {
-  const srv = await startServer({ port: 0, finish: 20, countdown: .6 }), { port } = srv, url = `ws://localhost:${port}/ws`;
+  const webDir = new URL('./no-such-folder/', import.meta.url);       // no web edition: '/' is the offline file
+  const srv = await startServer({ port: 0, finish: 20, countdown: .6, webDir }), { port } = srv, url = `ws://localhost:${port}/ws`;
   const nets = [];
   try {
     const page = readFileSync(new URL('../lost-signal.html', import.meta.url));
@@ -295,5 +300,49 @@ test('real server: the page as before, origins, oversize, a two-player race, cle
   } finally {
     for (const n of nets) n.leave();
     await srv.close();
+  }
+});
+
+test('the web edition: a small page at /, assets kept for good, nothing else reachable', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lost-signal-web-'));
+  let srv;
+  try {
+    const page = Buffer.from('<!doctype html><script type="module" src="/assets/main-AAAA.js"></script>');
+    const files = { 'main-AAAA.js': ['text/javascript; charset=utf-8', Buffer.from('console.log(1);'.repeat(200))], 'era-BBBB.glb': ['model/gltf-binary', Buffer.from(Array.from({ length: 4096 }, (_, i) => i % 251))] };
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), page);
+    for (const [name, [, bytes]] of Object.entries(files)) writeFileSync(join(dir, 'assets', name), bytes);
+    srv = await startServer({ port: 0, finish: 20, webDir: pathToFileURL(dir + '/') });
+    const { port } = srv, offline = readFileSync(new URL('../lost-signal.html', import.meta.url));
+
+    const front = await get(port, '/');
+    assert.equal(front.code, 200); assert.ok(front.body.equals(page)); assert.equal(front.headers['cache-control'], 'no-cache'); assert.equal(front.headers['content-type'], 'text/html; charset=utf-8');
+    assert.equal((await get(port, '/', { headers: { 'if-none-match': front.headers.etag } })).code, 304);
+    assert.ok(gunzipSync((await get(port, '/', { headers: { 'accept-encoding': 'gzip' } })).body).equals(page));
+    const single = await get(port, '/lost-signal.html');
+    assert.ok(single.body.equals(offline)); assert.equal(single.headers['cache-control'], 'no-cache'); assert.notEqual(single.headers.etag, front.headers.etag);
+    assert.equal((await get(port, '/lost-signal.html', { headers: { 'if-none-match': front.headers.etag } })).code, 200, 'one page is not the other');
+
+    for (const [name, [type, bytes]] of Object.entries(files)) {
+      const path = `/assets/${name}`, plain = await get(port, path);
+      assert.equal(plain.code, 200); assert.ok(plain.body.equals(bytes)); assert.equal(plain.headers['content-type'], type);
+      assert.equal(plain.headers['cache-control'], 'public, max-age=31536000, immutable');
+      assert.equal(plain.headers.vary, 'accept-encoding'); assert.equal(plain.headers['x-content-type-options'], 'nosniff');
+      assert.equal(Number(plain.headers['content-length']), bytes.length); assert.equal(plain.headers['content-encoding'], undefined);
+      const zipped = await get(port, path, { headers: { 'accept-encoding': 'br, gzip' } });
+      assert.equal(zipped.headers['content-encoding'], 'gzip'); assert.equal(Number(zipped.headers['content-length']), zipped.body.length); assert.ok(gunzipSync(zipped.body).equals(bytes));
+      const head = await get(port, path, { method: 'HEAD' });
+      assert.equal(head.code, 200); assert.equal(head.body.length, 0); assert.equal(Number(head.headers['content-length']), bytes.length);
+      assert.equal((await get(port, path, { method: 'POST' })).code, 405);
+    }
+
+    // sent exactly as written (a browser or fetch would tidy the dots away first)
+    for (const path of ['/assets/nope.glb', '/assets/', '/assets', '/assets/../index.html', '/assets/%2e%2e/package.json', '/assets/..%2findex.html', '/assets/%6dain-AAAA.js', '/assets/__proto__', '/index.html', '/main-AAAA.js']) {
+      const got = await get(port, path);
+      assert.equal(got.code, 404, path); assert.equal(got.headers['cache-control'], undefined, path);
+    }
+  } finally {
+    await srv?.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -18,6 +18,8 @@ const CAUSE = {
   ptero: 'A pterosaur dropped the call.',
 };
 const pad = n => String(Math.max(0, Math.floor(n))).padStart(6, '0');
+// the Graphics chooser, on the menu and on the pause card: one tab stop, arrows move within it
+const GFX = `<div class="gfx"><span aria-hidden="true">Graphics</span><div class="seg" role="radiogroup" aria-label="Graphics">${['Auto', 'Low', 'Medium', 'High'].map((name, i) => `<button type="button" role="radio" data-q="${name.toLowerCase()}" aria-checked="${!i}" tabindex="${i ? -1 : 0}">${name}</button>`).join('')}</div></div>`;
 
 const ICON = {
   heart: HEART,
@@ -31,7 +33,7 @@ const ICON = {
 };
 
 // Shown while the models are still being unpacked; goes away on the first show().
-const loader = el('div', 'loader', `${ICON.signal}<p>Searching for signal<span class="dots"><i>.</i><i>.</i><i>.</i></span></p>`);
+const loader = el('div', 'loader', `${ICON.signal}<p>Searching for signal<span class="wait"><i>.</i><i>.</i><i>.</i></span></p>`);
 loader.setAttribute('role', 'status');
 const meter = el('div', 'meter', '<i></i>'); meter.setAttribute('role', 'progressbar'); meter.setAttribute('aria-label', 'Loading'); meter.setAttribute('aria-valuemin', 0); meter.setAttribute('aria-valuemax', 100);
 loader.append(meter); document.body.append(loader);
@@ -60,13 +62,14 @@ export function makeUI(on) {
       <div class="side">
         <dl class="stats best"><div><dt>Best</dt><dd data-f="best">000000</dd></div></dl>
         <div class="roster panel"><h2>Pick your dinosaur</h2></div>
+        ${GFX}
       </div>`),
     play: el('section', 'screen hud', `
       <div class="readout">
         <div class="score" data-f="score">000000</div>
         <div class="sub"><span>HI <b data-f="best">000000</b></span><span class="eggs">${ICON.egg}<b data-f="eggs">0</b></span><b class="mult" data-f="mult" hidden></b></div>
         <div class="lives" role="img">${ICON.heart.repeat(MAX_LIVES)}</div>
-        <div class="pace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span>pace</span></div>
+        <div class="pace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span></span></div>
         <div class="powers">${Object.entries(POWER).map(([k, p]) => `<div class="chip ${k}" data-p="${k}" hidden><span>${p.name}</span><em><i></i></em></div>`).join('')}</div>
       </div>
       <div class="when" data-f="when" hidden>
@@ -80,6 +83,7 @@ export function makeUI(on) {
         <h2>Paused</h2>
         <button class="btn primary" data-act="resume">${ICON.play}<span>Resume</span></button>
         <div class="row"><button class="btn" data-act="restart">Restart</button><button class="btn" data-act="home">Menu</button></div>
+        ${GFX}
         <p class="hint">${touch ? 'Take a breather' : '<kbd>P</kbd> or <kbd>Esc</kbd> to carry on'}</p>
       </div>`),
     over: el('section', 'screen modal over', `
@@ -133,7 +137,22 @@ export function makeUI(on) {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     // A mouse or finger click must not leave focus behind, or the next Space would press the button again.
     if (e.detail > 0 || current === 'play' || current === 'race') b.blur();
-    if (OWN.has(b.dataset.act)) on[b.dataset.act]?.();
+    if (b.dataset.q) on.quality?.(b.dataset.q);
+    else if (OWN.has(b.dataset.act)) on[b.dataset.act]?.();
+  });
+
+  // ---- graphics
+  const segs = root.querySelectorAll('.seg');
+  function quality(choice) {
+    for (const b of root.querySelectorAll('.seg button')) { const is = b.dataset.q === choice; b.setAttribute('aria-checked', is); b.tabIndex = is ? 0 : -1; }
+  }
+  // arrows stop here, so they neither walk the dinosaurs nor steer
+  for (const seg of segs) seg.addEventListener('keydown', e => {
+    const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.code];
+    if (!by || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation();
+    const all = [...seg.children], next = all[(all.indexOf(e.target) + by + all.length) % all.length];
+    next.focus(); on.quality?.(next.dataset.q);
   });
 
   // ---- menu
@@ -154,7 +173,7 @@ export function makeUI(on) {
   const seen = new Map();
   const changed = (k, v) => seen.get(k) !== v && (seen.set(k, v), true);
   const chips = Object.fromEntries(Object.keys(POWER).map(k => [k, screens.play.querySelector(`[data-p="${k}"]`)]));
-  const bars = screens.play.querySelectorAll('.pace i');
+  const bars = screens.play.querySelectorAll('.pace i'), paceText = screens.play.querySelector('.pace span');
   const row = screens.play.querySelector('.lives'), hearts = [...row.children]; let had = 0;
   const dashEl = screens.play.querySelector('.dash'), boostBar = dashMeter(dashEl); quick(dashEl, () => on.dash());
   function hud({ tail, score, best, eggs, mult, power, lives = LIVES, speed, year, era, eraId, loop }) {
@@ -170,6 +189,7 @@ export function makeUI(on) {
     if (changed('best', hi)) field('play', 'best').textContent = hi;
     if (changed('eggs', eggs)) field('play', 'eggs').textContent = eggs;
     if (changed('mult', mult)) { const m = field('play', 'mult'); m.textContent = `x${mult}`; m.hidden = !(mult > 1); }
+    const kmh = Math.round(speed * 3.6); if (changed('kmh', kmh)) paceText.textContent = `${kmh} km/h`;
     const level = 1 + Math.round(Math.min(1, Math.max(0, (speed - 13) / 21)) * 4);
     if (changed('pace', level)) bars.forEach((b, i) => b.classList.toggle('on', i < level));
     if (changed('lives', lives)) {                 // the starting three always show; extra ones only while Pip has them
@@ -246,5 +266,5 @@ export function makeUI(on) {
     toast(m ? 'Sound off' : 'Sound on');
   }
   const { friends, room, race, podium, countdown, askLeave } = lobby;
-  return { show, hud, over, menu, toast, flash, muted, eraCard, loading, friends, room, race, podium, countdown, askLeave };
+  return { show, hud, over, menu, quality, toast, flash, muted, eraCard, loading, friends, room, race, podium, countdown, askLeave };
 }

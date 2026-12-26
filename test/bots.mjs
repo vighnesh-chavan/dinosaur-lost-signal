@@ -93,7 +93,7 @@ function play(bot, now) {
   if (r.done === null) bot.raced = G.t;
   else bot.raced = Math.max(bot.raced, r.done);
   net.send({ dist: G.dist, speed: r.down > 0 ? 0 : G.speed, x: G.x, y: G.y, vy: G.vy, lane: G.lane, dash: r.dash, attack: r.attack, side: bot.side, grace: G.grace, lives: G.lives,
-    mode: r.done !== null ? 'cheer' : r.down > 0 ? 'crash' : r.dash > 0 ? 'dash' : G.bump > 0 ? 'bump' : G.duck > 0 ? 'duck' : G.grounded ? 'run' : 'air' });
+    mode: r.done !== null ? 'cheer' : r.down > 0 ? 'crash' : r.dash > 0 ? 'dash' : G.bump > 0 ? 'bump' : G.duck > 0 ? 'duck' : !G.grounded ? 'air' : G.hurt > 0 ? 'hurt' : 'run' });
 }
 
 const loop = setInterval(() => {

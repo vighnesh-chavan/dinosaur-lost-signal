@@ -2,7 +2,7 @@
 //   node test/shoot.mjs <page.html[?query] or http address> <out dir> <step>...
 // steps: wait:<ms>  key:<Code>  down:<Code>  up:<Code>  js:<expression>  pic:<name>  swipe:<left|right|up|down>
 //        click:<selector or button text>  tap:<same>  reload:
-// env: W, H, DPR, PHONE=1. Exits 1 if the page threw or logged an error.
+// env: W, H, DPR, PHONE=1, CHROME (path to the program), SOFT=1 (draw without a graphics card), CHROME_ARGS, KBPS (a slow connection), READY (expression to wait for before the first step; default window.ready). Exits 1 if the page threw or logged an error.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,8 +21,8 @@ for (;;) {
 }
 process.on('exit', () => rmSync(lock, { force: true }));
 const profile = mkdtempSync(join(tmpdir(), 'signal-'));
-const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-  '--no-first-run', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+  '--no-first-run', ...(process.env.SOFT ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']), '--mute-audio', ...(process.env.CHROME_ARGS?.split(' ') ?? []), 'about:blank'], { stdio: 'ignore' });
 let bad = 0;
 const limit = setTimeout(() => { console.log('TIMED OUT'); chrome.kill('SIGKILL'); rmSync(lock, { force: true }); process.exit(1); }, +(process.env.LIMIT ?? 75) * 1000); limit.unref();   // never hang
 try {
@@ -43,8 +43,9 @@ try {
   await cdp('Runtime.enable'); await cdp('Inspector.enable'); await cdp('Page.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: +(process.env.DPR ?? 1), mobile: phone });
   if (phone) await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  if (process.env.KBPS) { await cdp('Network.enable'); await cdp('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: process.env.KBPS * 125, uploadThroughput: process.env.KBPS * 125 }); }
   await cdp('Page.navigate', { url: (/^https?:/.test(file) ? file : pathToFileURL(resolve(file)).href) + (query ? '?' + query : '') });
-  for (let i = 0; i < 400 && !await js('!!window.ready'); i++) await sleep(100);     // pages set window.ready = true
+  for (let i = 0; i < (process.env.KBPS || process.env.SOFT ? 4000 : 400) && !await js(`!!(${process.env.READY ?? 'window.ready'})`); i++) await sleep(process.env.KBPS ? 20 : 100);     // pages set window.ready = true
   for (const s of steps) {
     const i = s.indexOf(':'), verb = s.slice(0, i), arg = s.slice(i + 1);
     if (verb === 'wait') await sleep(+arg);

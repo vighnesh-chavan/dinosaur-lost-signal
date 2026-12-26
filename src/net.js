@@ -3,7 +3,7 @@
 import { LANE_W, GRAVITY } from './course.js';
 
 export const VERSION = 1;
-export const MODES = ['run', 'air', 'duck', 'bump', 'crash', 'cheer', 'dash', 'idle'];
+export const MODES = ['run', 'air', 'duck', 'bump', 'crash', 'cheer', 'dash', 'idle', 'hurt'];
 // [min, max] of each number in a state on the wire: stamp, dist, speed, x, y, vy, lane, mode, dash, attack, side, grace, lives.
 // The sender clamps to these, the server refuses anything outside them.
 export const RANGE = [[0, 1e9], [-5, 1e5], [0, 60], [-4, 4], [-2, 15], [-60, 60], [-1, 1], [0, MODES.length - 1], [0, 10], [0, 1], [-1, 1], [0, 10], [0, 9]];

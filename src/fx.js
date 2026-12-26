@@ -1,9 +1,9 @@
 // Particles, power-up auras and the final picture (glow, speed blur, vignette).
 import * as THREE from 'three';
 import { LensPass } from './lens.js';
+import { makeGlow } from './glow.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 const rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
@@ -63,8 +63,7 @@ export function makePicture(renderer, scene, camera, lite) {
   if (!lite) target.depthTexture = new THREE.DepthTexture(1, 1);
   const composer = new EffectComposer(renderer, target); composer.addPass(new RenderPass(scene, camera));
   const lens = lite ? null : new LensPass(camera); if (lens) composer.addPass(lens);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .28, .6, 1); composer.addPass(bloom);
-  const quad = bloom._fsQuad, drawQuad = quad.render.bind(quad); quad.render = r => { if (quad.material !== bloom.blendMaterial) drawQuad(r); };      // the last pass adds the glow, saving a full-size blend and resolve
+  const { pass: bloom, texture: glow } = makeGlow(); composer.addPass(bloom);      // the last pass adds the glow
   const none = new THREE.DataTexture(new Uint8Array([255, 0, 0, 0]), 1, 1); none.needsUpdate = true;
   const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, tGlow: { value: null }, tLens: { value: null }, tMirror: { value: null }, wet: { value: 0 }, rays: { value: new THREE.Color(0) }, cell: { value: new THREE.Vector2() }, seed: { value: 0 }, blur: { value: 0 }, hit: { value: 0 }, flash: { value: 0 }, warp: { value: 0 }, tint: { value: new THREE.Color('#fff') }, aspect: { value: 1 } },
     vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -90,9 +89,8 @@ export function makePicture(renderer, scene, camera, lite) {
 #include <colorspace_fragment>
  }` });
   grade.needsSwap = false; composer.addPass(grade);          // last pass: also does tone mapping and colour space, saving a full-screen pass
-  const U = grade.uniforms; U.tGlow.value = bloom.renderTargetsHorizontal[0].texture;
+  const U = grade.uniforms; U.tGlow.value = glow;
   const quality = on => { if (!lens) on = false; else lens.enabled = on; U.tLens.value = on ? lens.soft.texture : none; U.tMirror.value = on ? lens.mirror.texture : none; }; quality(true);
-  const bloomSize = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => bloomSize(w / 2, h / 2);   // glow is soft: quarter size looks the same
   return { bloom, composer, grade, lens, quality, render() { U.seed.value = (U.seed.value + 7.31) % 97; U.wet.value = lens?.enabled ? lens.wet : 0; composer.render(); },
     /** how wet the road is (0: dry), whether in puddles (1) or all over (0), and the light of the sun's rays */
     scene(wet, puddles, sun, up, low, high) { if (lens) { const u = lens.wetRoad.uniforms; u.low.value.copy(low); u.high.value.copy(high); lens.wet = wet; lens.puddles = puddles; lens.sunUp = up; } U.rays.value.copy(sun); },

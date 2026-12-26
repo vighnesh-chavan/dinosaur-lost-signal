@@ -22,7 +22,11 @@ Every 600 m a time rift throws you into the next era, and the road, buildings, o
 
 dinosaurs -> ancient -> medieval -> frontier desert -> modern city -> far future (a missile ends it) -> desert planet -> dinosaurs again, a little faster.
 
-The shapes keep their meaning in every era: low things you jump, hanging things you duck, tall things you steer round, ramps you run up for the eggs on top. You start with 3 lives. A hit costs one and leaves you untouchable for 2 seconds; red hearts on the road add one, up to 5 (after that they pay 250 points). Clipping a ledge twice within 5 seconds counts as a hit. Your best score is kept in the browser.
+The shapes keep their meaning in every era: low things you jump, hanging things you duck, tall things you steer round, ramps you run up for the eggs on top. You start with 3 lives. A hit costs one, leaves you untouchable for 2 seconds and limping, a quarter slower, for nearly 3 (a boost shakes it off); red hearts on the road add one, up to 5 (after that they pay 250 points). Clipping a ledge twice within 5 seconds counts as a hit. Your best score is kept in the browser.
+
+The speed never stops rising: about 47 km/h at the start, 140 after one loop, 180 at 10 km, and on from there. Races use the same speeds.
+
+**Graphics** (menu and pause): Auto starts at full quality, lowers it only if frames come late, and tries to raise it again between runs. High is always full quality; Medium and Low are for slower machines.
 
 ## Dinosaurs
 
@@ -35,14 +39,16 @@ One person creates a room and shares the link or the 4-letter code. Everybody ru
 ## Change it
 
     npm install          # once
-    npm run build        # code -> lost-signal.html
+    npm run build        # code -> lost-signal.html (offline, one file) and dist/ (what the server sends)
     npm run models       # Blender scripts -> assets/*.glb (needs Blender)
     npm test             # rules, rooms and network
     sh test/race.sh shots/race 5 wait:12000 pic:start   # a real race against computer players
     sh test/browser.sh   # plays the built game in headless Chrome
-    sh test/fps.sh       # frame rate in every era and across every rift
+    sh test/fps.sh       # drawn frames per second in every era and across every rift, at full quality
 
-- `src/physics.js`, `src/course.js`: movement, speed, hazards. `src/main.js`: loop and camera. `src/world.js`: road, sky and scenery. `src/eras/`: one file per era (colours, buildings, obstacles). `src/timeline.js`: era order and length. `src/moments.js`: rifts and the missile. `src/pip.js`: dino animation and outfits (`src/species.js`: the list, `src/dashes.js`: boost and attack moves). `src/race.js`: race rules. `server/`, `src/net.js`: rooms and network. `src/lobby.js`: room, race and podium screens. `src/ui.js`, `src/audio.js`, `src/input.js`: menus, sound, controls.
+Every push runs the tests, a build and the built game in Chrome on GitHub (`.github/workflows/test.yml`).
+
+- `src/physics.js`, `src/course.js`: movement, speed, hazards. `src/main.js`: game states, races and the loop. `src/assets.js`: loading models. `src/objects.js`: hazards and pickups on the road. `src/eye.js`: camera. `src/quality.js`: graphics settings. `src/glow.js`: glow. `src/world.js`: road, sky and scenery. `src/eras/`: one file per era (colours, buildings, obstacles). `src/timeline.js`: era order and length. `src/moments.js`: rifts and the missile. `src/pip.js`: dino animation and outfits (`src/species.js`: the list, `src/dashes.js`: boost and attack moves). `src/race.js`: race rules. `server/`, `src/net.js`: rooms and network. `src/lobby.js`: room, race and podium screens. `src/ui.js`, `src/audio.js`, `src/input.js`: menus, sound, controls.
 - `blender/`: every model, built from code.
 - Open `lost-signal.html?auto=1` to watch it play itself; `?from=2400` starts at that distance (2400 is the modern city, 3000 the far future).
 - `classic/`: the first version, desert only.

@@ -1,5 +1,5 @@
 // The endless course through time: rows of hazards, eggs and pickups, generated from a seed.
-import { ERA_LEN, LOOP_LEN, STRIKE_ERA, STRIKE_LEN, eraAt } from './timeline.js';
+import { ERA_LEN, STRIKE_ERA, STRIKE_LEN, eraAt } from './timeline.js';
 
 export const LANE_W = 2.3;
 
@@ -25,10 +25,12 @@ export const KINDS = {
 
 export const JUMP_V = 4 * 2.3 / .65, GRAVITY = 8 * 2.3 / (.65 * .65);
 
-/** 13 to 34 m/s over the first 2500 m, then 2 faster for each completed loop through time, up to 40 */
+/** Never stops rising. A quick start from 13 to 33 m/s over the first 2 km, then 3 m/s more per km, easing off very slowly:
+    39 after one loop (where a race ends), 50 at 10 km, 62 at 20 km. */
+const GAIN = .003, SPREAD = 25, TURN = 2500 * (1 - GAIN * 2500 / 42), CRUISE = 13 + 21 * (TURN / 2500) * (2 - TURN / 2500);      // TURN: where the start has slowed to GAIN
 export function speedAt(dist) {
-  const u = Math.min(1, Math.max(0, dist / 2500));
-  return 13 + 21 * u * (2 - u) + Math.min(6, 2 * Math.max(0, Math.floor(dist / LOOP_LEN)));
+  if (dist >= TURN) return CRUISE + SPREAD * Math.log1p((dist - TURN) * GAIN / SPREAD);
+  const u = Math.max(0, dist / 2500); return 13 + 21 * u * (2 - u);
 }
 
 // Time rifts: nothing solid from RIFT_BEFORE metres ahead of one until RIFT_AFTER seconds past it,
@@ -154,7 +156,7 @@ export function makeCourse(seed, { pace = 1, end = Infinity, race = false } = {}
       const s = cursor, zone = clearZone(s, pace);
       if (s + HALF_DEPTH > zone.lo) { quiet(zone); continue; }
       // eggs and pickups live in the clear road before the row
-      const from = last + 3, to = s - 9;        // stop short of any egg arc
+      const from = last + 3, to = s - Math.max(9, .22 * speedAt(s) + 1);        // stop short of any egg arc
       const at = (last + s) / 2;                 // mid-gap: never bait right in front of a wall
       if (at >= nextPower) {
         add(nextKind(), pick([-1, 0, 1]), at, .9);

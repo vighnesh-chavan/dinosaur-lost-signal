@@ -6,6 +6,7 @@ import { RACE, newRace, newTail, tailStep, charge, stagger, knockout, raceStep, 
 export const DT = 1 / 120, LIVES = 3, MAX_LIVES = 5;
 const LANE_TIME = .18, DUCK_TIME = .65, BUFFER = .12, COYOTE = .08, FAST_FALL = 18;
 const HALF_W = .4, HALF_D = .3, STAND = 1.6, CROUCH = .95;
+const HURT = 2.4, LIMP = .25;                       // a lost life: seconds of limping, and the share of the speed it costs (about 23 m on the others)
 const STEP_UP = .45, SUPPORT = LANE_W / 2, AHEAD = 240, BEHIND = 40;
 
 /** race: true for the shared-course rules in race.js (G.race); without it, solo */
@@ -15,7 +16,7 @@ export function newGame(seed, { race = false } = {}) {
   const G = {
     dist: 0, speed: speedAt(0), x: 0, y: 0, vy: 0, lane: 0, grounded: true, duck: 0, coyote: 0, alive: true, crash: null, lives: LIVES,
     score: 0, eggs: 0, combo: 0, mult: 1, t: 0, power: { magnet: 0, shield: 0, boost: 0 }, bump: 0, course, events: [],
-    era: eraAt(0), fromX: 0, moved: 1, buffer: 0, diving: false, bumpMemory: 0, grace: 0,
+    era: eraAt(0), fromX: 0, moved: 1, buffer: 0, diving: false, bumpMemory: 0, grace: 0, hurt: 0, limp: 0,
   };
   if (race) G.race = newRace(); else G.tail = newTail();
   return G;
@@ -33,9 +34,9 @@ function hurt(G, kind, it) {
   G.combo = 0;
   if (G.power.shield > 0) { G.power.shield = 0; G.grace = 1.2; emit(G, 'shieldbreak', { kind }); return; }
   G.lives--;
-  if (G.race) { if (it) it.taken = true; if (G.lives <= 0) { knockout(G, kind, LIVES); return; } stagger(G); }
+  if (G.race) { if (it) it.taken = true; if (G.lives <= 0) { G.hurt = 0; knockout(G, kind, LIVES); return; } stagger(G, 0); }
   if (G.lives > 0) {                               // smash through whatever it was and carry on
-    G.grace = 2; G.bump = .4; if (it) it.taken = true;
+    G.grace = 2; G.bump = .4; G.hurt = HURT; if (it) it.taken = true;
     emit(G, 'lifelost', { kind, left: G.lives }); return;
   }
   G.alive = false; G.crash = kind; emit(G, 'crash', { kind });
@@ -155,6 +156,14 @@ function collide(G) {
   }
 }
 
+/** into a limp, and gently out of it, back to the speed there was. A boost shakes it off. Returns the factor on the speed. */
+function limping(G, dt) {
+  if ((G.race ?? G.tail).dash > 0 || (G.race && G.race.done !== null)) G.hurt = 0;
+  G.hurt = down(G.hurt, dt);
+  G.limp += ((G.hurt > 0 ? 1 : 0) - G.limp) * (1 - Math.exp(-(G.hurt > 0 ? 7 : 2.5) * dt)); if (!G.hurt && G.limp < .002) G.limp = 0;
+  return 1 - LIMP * G.limp;
+}
+
 export function step(G, input, dt) {
   if (!G.alive) return;
   G.t += dt;
@@ -166,7 +175,8 @@ export function step(G, input, dt) {
   const before = G.score;
   if (G.race && !raceStep(G, input, dt)) { G.buffer = 0; move(G, dt); return; }
   controls(G, input);
-  G.speed = G.race ? raceSpeed(G, speedAt(G.dist), dt) : speedAt(G.dist) * tailStep(G, input, dt);
+  const pace = speedAt(G.dist);
+  G.speed = G.race ? raceSpeed(G, pace * limping(G, dt), dt) : pace * tailStep(G, input, dt) * limping(G, dt);
   const from = G.dist;
   G.dist += G.speed * dt;
   keepTime(G, from);

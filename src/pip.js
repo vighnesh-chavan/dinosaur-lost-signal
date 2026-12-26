@@ -136,7 +136,27 @@ const POSES = {
     setLeg(p, 1, lerp(.24, .34, hit), GROUND + hop * .30, lerp(-.2, .24, hit), lerp(REST_ANGLE, 1.3, hit), -.5 * hit);
   },
 };
+/** laid over the running, ducking or jumping: doubled up, head hanging, one arm held to the ribs, falling onto one bad leg */
+function pain(p, c, k, onFoot) {
+  const step = (c.ph - c.duty / 2) * PI * 2, bad = max(0, -cos(step)) ** 2 * onFoot, sob = sin(c.time * 5.2);
+  p[HIP + 1] -= (.05 + bad * .13) * k; p[HIP] -= bad * .07 * k; p[HIP + 2] += (bad * .16 - .04) * k;             // pitching forward, and catching it
+  p[R.hips] += (.10 + bad * .10) * k; p[R.hips + 2] += (.05 + bad * .26) * k;
+  p[R.chest] += (.26 + sob * .05) * k; p[R.chest + 2] += (.05 - bad * .10) * k;
+  p[R.neck] += (.42 + bad * .16) * k; p[R.neck + 1] += sin(c.time * 2.3) * .16 * k;
+  p[R.head] += (.10 + bad * .12) * k; p[R.head + 1] += sin(c.time * 2.3 + .7) * .22 * k; p[R.head + 2] += (sob * .10 + .16) * k; p[R.jaw] += (.16 + sob * .12) * k;
+  p[R.armR] += (-.75 - p[R.armR]) * .85 * k; p[R.armR + 2] += (.25 - p[R.armR + 2]) * .85 * k; p[R.handR] -= .7 * k;       // clutching
+  p[R.armL] += (.35 - p[R.armL]) * .7 * k;                                                                               // dangling
+  for (let i = 1; i <= 4; i++) { const t = R['tail' + i]; p[t] -= (i === 1 ? .34 : .05) * k; p[t + 1] *= 1 - .65 * k; }     // tail down
+  const leg = LEG[1]; p[leg + 1] = max(GROUND, lerp(p[leg + 1], GROUND + (p[leg + 1] - GROUND) * .35, k * onFoot));        // the bad foot hardly leaves the ground
+}
 const RATE = { run: 14, duck: 24, air: 18, idle: 7, bump: 18, crash: 22, cheer: 10 };
+
+// the stars somebody sees after a knock
+function starShape() {
+  const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i * PI / 5, r = i % 2 ? .045 : .105; s[i ? 'lineTo' : 'moveTo'](sin(a) * r, cos(a) * r); }
+  const g = new THREE.ExtrudeGeometry(s, { depth: .03, bevelEnabled: false }); g.translate(0, 0, -.015); return g;
+}
+let starGeo, starMat;
 
 // ------------------------------------------------------------------ materials
 function skinMaterial(uniforms) {
@@ -371,7 +391,9 @@ export function makeRunner(kit, { fades = false } = {}) {
 
   // ---------------------------------------------------------------- animation state
   const weight = { idle: 1 }, clock = {}, tmp = new Float32Array(SIZE), out = new Float32Array(SIZE);
-  const dashPose = new Float32Array(SIZE), help = { R, HIP, LEG, setR, arms }; let dashK = 0, dashT = 0;
+  const dashPose = new Float32Array(SIZE), help = { R, HIP, LEG, setR, arms }; let dashK = 0, dashT = 0, hurtK = 0;
+  starGeo ??= starShape(); starMat ??= tagged(bend(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, .72, .04) })), 'star');
+  const stars = new THREE.Group(), crown = V(); for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(starGeo, starMat); m.frustumCulled = false; stars.add(m); } root.add(stars);
   let phase = 0, time = 0, lean = 0, leanV = 0, pitch = 0, squash = 0, squashV = 0, lastMode = 'idle', airVy = 0, nextBlink = 1.6, lidShut = 0;
   const sway = { x: 0, z: 0, vx: 0, vz: 0, y: .86, vy: 0 };
   const abs_ = Object.fromEntries(BONES.map(n => [n, new THREE.Quaternion()]));
@@ -412,7 +434,8 @@ export function makeRunner(kit, { fades = false } = {}) {
     const moving = mode === 'idle' || mode === 'crash' || mode === 'cheer' ? 0 : 1;
     const freq = min(speed / (2 * (1.5 + speed * .04)), 4.3);
     const duty = clamp((FRONT - BACK) * freq / max(speed, 1), .08, .4);
-    if (moving) phase = (phase + freq * dt) % 1;
+    // a limp is uneven: off the bad foot at once, long on the good one
+    if (moving) phase = (phase + freq * dt * (1 - .5 * hurtK * cos((phase - duty / 2) * PI * 2))) % 1;
 
     if (mode === 'air') airVy = pose.vy ?? 0;
     if (dt > 0 && mode !== lastMode) {
@@ -437,6 +460,10 @@ export function makeRunner(kit, { fades = false } = {}) {
       ctx.t = clock[m]; tmp.fill(0); POSES[m](tmp, ctx);
       for (let i = 0; i < SIZE; i++) out[i] += tmp[i] * w;
     }
+
+    // pain after losing a life
+    const sore = pose.hurt > 0 && mode !== 'crash' && mode !== 'cheer' && mode !== 'idle'; hurtK += ((sore ? 1 : 0) - hurtK) * ease(sore ? 10 : 5, dt); if (hurtK < .004) hurtK = 0;
+    if (hurtK) { ctx.t = 0; pain(out, ctx, hurtK * (mode === 'duck' ? .3 : 1), mode === 'air' ? 0 : 1); }
 
     // the boost move, over whatever else is going on
     const dashing = pose.dash > 0 && mode !== 'crash' && mode !== 'cheer';
@@ -497,6 +524,12 @@ export function makeRunner(kit, { fades = false } = {}) {
       place(n, q.copy(par ? abs_[par] : identity).multiply(q2.setFromEuler(euler)));
     }
 
+    stars.visible = hurtK > .03;
+    if (stars.visible) {
+      root.worldToLocal(bones.head.getWorldPosition(crown)); stars.position.set(crown.x, crown.y + .62, crown.z);
+      stars.children.forEach((m, i) => { const a = time * 5 + i * PI / 2; m.position.set(cos(a) * .5, sin(a * 2) * .05, sin(a) * .5); m.rotation.y = sin(time * 4 + i) * .7; m.scale.setScalar(1.5 * min(1, hurtK * 1.4)); });
+    }
+
     // antenna: lags behind, and lies back under low things
     const low = (weight.duck || 0) / (total || 1);
     swayU.uSway.value.set(sway.x, -abs(sway.x) * .3 - abs(sway.z) * .2 - low * .5, sway.z - low * .56);
@@ -507,13 +540,13 @@ export function makeRunner(kit, { fades = false } = {}) {
     // blinking; knocked-out Pip keeps them mostly shut
     if (time > nextBlink) nextBlink = time + 1.8 + abs(sin(time * 12.9)) * 3;
     const blink = sin(clamp((time - nextBlink + .16) / .16, 0, 1) * PI);
-    const want = mode === 'crash' && (pose.t ?? 0) > .1 ? .8 : blink;
+    const want = mode === 'crash' && (pose.t ?? 0) > .1 ? .8 : max(blink, hurtK * .55);
     lidShut += (want - lidShut) * ease(45, dt);
     for (const l of lids) { l.visible = lidShut > .04; l.scale.y = lidShut; }
   }
 
   update(0, { mode: 'idle', t: 0 });
-  const dress = () => { for (const era in wardrobe) for (const node of wardrobe[era]) node.visible = true; };     // everything at once, for the loading warm-up
+  const dress = () => { for (const era in wardrobe) for (const node of wardrobe[era]) node.visible = true; stars.visible = true; stars.children.forEach(m => m.scale.setScalar(1)); };     // everything at once, for the loading warm-up
   return { id: kit.id, root, update, setOutfit, dress, fade(k) { uFade.value = k; }, antennaTip, tailTip, get dashTime() { return dashT; } };
 }
 

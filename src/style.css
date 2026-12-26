@@ -86,6 +86,17 @@ h1 span+span{color:#ffb347;text-shadow:0 2px 0 #f08a32,0 4px 0 #c65a2c,0 6px 0 #
 .picker.small .about{margin-top:6px;font-size:12px}
 @keyframes hop{40%{transform:translateY(-6px) scale(1.08)}}
 
+/* ---- the Graphics chooser */
+.gfx{display:flex;align-items:center;gap:8px;pointer-events:auto}
+.gfx>span{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--sand)}
+.seg{flex:1;display:flex;gap:2px;padding:3px;border-radius:99px;background:rgba(255,241,214,.09)}
+.seg button{flex:1 0 auto;height:28px;padding:0 9px;border-radius:99px;background:none;font-size:12px}
+.seg button:hover{background:rgba(255,241,214,.14)}
+.seg button[aria-checked="true"]{background:var(--teal);color:var(--ink)}
+.seg button:focus-visible{outline-offset:1px;outline-color:var(--cream);box-shadow:none}
+.side>.gfx{padding:7px 8px 7px 14px;border-radius:99px;background:var(--glass);border:1px solid var(--line)}
+.card>.gfx{align-self:stretch}
+
 /* ---- corner buttons */
 .corner{position:fixed;top:var(--top);right:var(--right);display:flex;gap:10px;z-index:3}
 .icon{width:46px;height:46px;display:grid;place-items:center;border-radius:14px;font-size:20px;background:var(--glass);border:1px solid var(--line)}
@@ -167,10 +178,10 @@ h1 span+span{color:#ffb347;text-shadow:0 2px 0 #f08a32,0 4px 0 #c65a2c,0 6px 0 #
 /* ---- loading, sits under nothing else */
 .loader{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-weight:800;font-size:18px;letter-spacing:.08em;text-transform:uppercase;text-align:center;background:radial-gradient(circle at 50% 60%,#5a3670,#24163a 70%)}
 .loader svg{font-size:64px}
-.loader .dots i{font-style:normal;animation:blink 1.2s infinite}
+.loader .wait i{font-style:normal;animation:blink 1.2s infinite}
 .meter{width:min(280px,66vw);height:12px;border-radius:99px;background:rgba(255,241,214,.14);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
 .meter i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),#ffd166 60%,#ff8a3d);transform-origin:left;transform:scaleX(0);transition:transform .25s}
-.loader .dots i:nth-child(2){animation-delay:.2s}.loader .dots i:nth-child(3){animation-delay:.4s}
+.loader .wait i:nth-child(2){animation-delay:.2s}.loader .wait i:nth-child(3){animation-delay:.4s}
 
 /* ---- friends, room and podium: cards over the living world */
 .friends .card,.room .card,.podium .card{gap:14px}
@@ -377,6 +388,14 @@ input::placeholder{color:rgba(36,22,58,.35)}
   .room footer .ghost{min-height:36px}
 }
 
+/* low laptop windows: smaller tiles make room for the Graphics chooser under the roster */
+@media (max-height:640px) and (min-height:521px) and (min-aspect-ratio:4/5){
+  .side{gap:8px}
+  #ui .roster .dino{height:50px}
+  .side>.gfx{padding-block:3px}
+}
+@media (max-height:590px) and (min-height:521px) and (min-aspect-ratio:4/5){.roster .tile .kind{display:none}}
+
 /* ---- upright phones: title on top, picker and buttons below the dinosaur */
 @media (max-aspect-ratio:4/5){
   .menu{--gap:12px}
@@ -401,6 +420,11 @@ input::placeholder{color:rgba(36,22,58,.35)}
   .start .btn,.start .btn.teal{flex:1;width:auto;min-width:0;min-height:56px;padding:.4em .5em;font-size:16px;letter-spacing:.02em;white-space:nowrap}
   .start .hint{flex-basis:100%;text-align:center;font-size:12px;margin-top:4px}
   .controls{display:none}
+  /* opposite the best score, under its own caption */
+  .side>.gfx{position:absolute;top:calc(var(--top) + 100px);right:var(--right);flex-direction:column;align-items:flex-end;gap:3px;padding:0;background:none;border:0}
+  .side>.gfx>span{margin-right:12px;font-size:10px;line-height:12px;text-shadow:0 1px 4px var(--ink)}
+  .side .seg{background:var(--glass);box-shadow:inset 0 0 0 1px var(--line)}
+  .side .seg button{height:30px;padding:0 8px}
   .readout{gap:6px}
   .pace{display:none}
   .powers{position:fixed;left:var(--left);bottom:var(--bottom)}
@@ -441,6 +465,11 @@ input::placeholder{color:rgba(36,22,58,.35)}
   .dash{width:min(300px,56vw)}
   .hit{right:calc(50% + min(150px,28vw) + 12px)}
 }
+/* narrow upright phones: no room beside the best score, so the chooser takes the row under it */
+@media (max-aspect-ratio:4/5) and (max-width:385px){
+  .side>.gfx{top:calc(var(--top) + 160px);right:auto;left:var(--left);flex-direction:row;align-items:center;gap:8px}
+  .side>.gfx>span{margin:0}
+}
 /* ---- short screens (phones on their side, small windows) */
 @media (max-height:520px) and (min-aspect-ratio:4/5){
   .menu{--gap:12px;--col:min(280px,31vw)}
@@ -458,6 +487,10 @@ input::placeholder{color:rgba(36,22,58,.35)}
   .roster .tile .kind,.roster .tile .move{display:none}
   .roster .about{display:block;margin-top:5px;font-size:11px}
   .roster .about b{display:block;margin:0;font-size:13px}
+  .side>.gfx{gap:4px;padding:3px 3px 3px 10px}
+  .gfx>span{font-size:9px;letter-spacing:.08em}
+  .seg button{padding:0 6px;font-size:11px}
+  .card>.gfx{gap:10px}
   .card{gap:6px;padding:10px 22px}
   .journey{gap:4px;font-size:11px}
   .journey li{height:5px}
@@ -516,6 +549,12 @@ input::placeholder{color:rgba(36,22,58,.35)}
   #ui[data-screen="race"] .toast{font-size:13px;padding:5px 14px}
   .countdown{top:18%}
   .countdown b{font-size:38vh}
+}
+
+/* the narrowest sideways phones: the column only holds the four choices */
+@media (max-height:520px) and (min-aspect-ratio:4/5) and (max-width:780px){
+  .side>.gfx{padding:3px}
+  .side>.gfx>span{display:none}
 }
 
 @keyframes card{0%{opacity:0;transform:translateY(-10px) scale(1.25);letter-spacing:.2em}12%{opacity:1;transform:none;letter-spacing:normal}84%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-12px)}}

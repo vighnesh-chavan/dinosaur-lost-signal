@@ -53,7 +53,7 @@ export function makeRivals(scene, kits, dust) {
         a.fade += (want - a.fade) * ease(10, dt); a.root.visible = a.fade > .03; a.tag.visible = a.root.visible && z < 1.2; if (!a.root.visible) continue;
         const near = 1 - clamp((Math.abs(z) - 1.5) / 3, 0, 1), x = r.x + (gridX(a.seat) - r.x) * line + SPREAD[a.seat] * near * same * (1 - line);
         a.root.position.set(x, r.y, z); a.runner.fade(a.fade);
-        const mode = r.mode === 'dash' ? 'run' : r.mode; if (mode !== a.pose.mode) { a.pose.mode = mode; a.pose.t = 0; } else a.pose.t += dt;
+        const mode = r.mode === 'dash' || r.mode === 'hurt' ? 'run' : r.mode; a.pose.hurt = r.mode === 'hurt' ? 1 : 0; if (mode !== a.pose.mode) { a.pose.mode = mode; a.pose.t = 0; } else a.pose.t += dt;
         a.pose.speed = Math.max(r.speed, 4); a.pose.vy = r.vy; a.pose.lean = clamp((r.lane * LANE_W - r.x) / LANE_W, -1, 1); a.pose.dash = r.dash; a.pose.pitch = 0;
         if (r.attack > .05 && a.move > 1.2) { a.move = 0; a.pose.side = r.side || 1; } a.move += dt;       // plays through at its own pace, however late the news
         const u = a.move < RACE.attack ? a.move / RACE.attack : -1; a.pose.attack = u < 0 ? 0 : 1 - u; a.boost.attack(u, a.pose.side);

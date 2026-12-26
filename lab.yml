@@ -5,7 +5,7 @@ runtime: node22
 size: small
 build:
   install: npm ci
-  command: npm run build        # src + assets -> lost-signal.html
+  command: npm run build        # src + assets -> lost-signal.html and dist/ (the web edition)
 services:
   web:
     start: node server.mjs

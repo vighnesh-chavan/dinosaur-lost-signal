@@ -1,9 +1,10 @@
 // The web server: the built game and /health over HTTP, race rooms over /ws.
 import { createServer, ServerResponse } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { createHash, randomInt } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
+import { extname } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { makeRooms, LIMITS } from './rooms.mjs';
 
@@ -30,9 +31,27 @@ export function sameHost(req) {
   return !!host && [req.headers.host, req.headers['x-forwarded-host']?.split(',')[0]].some(h => h?.trim().toLowerCase() === host);
 }
 
-export function startServer({ port, finish, pageUrl = new URL('../lost-signal.html', import.meta.url), countdown, heartbeat = 10000, log = () => {} }) {
-  const page = readFileSync(pageUrl), zipped = gzipSync(page);     // 23 MB travels as about 7
-  const etag = `W/"${createHash('sha256').update(page).digest('hex').slice(0, 20)}"`;
+const TYPES = { '.js': 'text/javascript; charset=utf-8', '.glb': 'model/gltf-binary' };
+
+/** a file held in memory, compressed once: nothing is read or squeezed while people wait */
+const load = url => { const body = readFileSync(url); return { body, zipped: gzipSync(body) }; };
+const loadPage = url => { const file = load(url); return { ...file, etag: `W/"${createHash('sha256').update(file.body).digest('hex').slice(0, 20)}"` }; };
+
+/** the web edition in dist/, or null if it was not built. Its assets are listed here, once: a request only looks a name up. */
+function loadWeb(webDir) {
+  const dir = new URL(webDir);
+  if (!dir.pathname.endsWith('/')) dir.pathname += '/';
+  const index = new URL('index.html', dir);
+  if (!existsSync(index)) return null;
+  const folder = new URL('assets/', dir), assets = new Map();
+  for (const f of readdirSync(folder, { withFileTypes: true }))
+    if (f.isFile()) assets.set(f.name, { ...load(new URL(encodeURIComponent(f.name), folder)), type: TYPES[extname(f.name)] ?? 'application/octet-stream' });
+  return { page: loadPage(index), assets };
+}
+
+export function startServer({ port, finish, pageUrl = new URL('../lost-signal.html', import.meta.url), webDir = new URL('../dist/', import.meta.url), countdown, heartbeat = 10000, log = () => {} }) {
+  const offline = loadPage(pageUrl);                                // the whole game in one file: 29 MB travels as about 10
+  const web = loadWeb(webDir), front = web?.page ?? offline;       // '/' is the small web page when there is one
 
   const serve = (req, res) => {
     const path = req.url.split('?')[0], send = (code, headers, body) => { res.writeHead(code, { 'x-content-type-options': 'nosniff', ...headers }); res.end(req.method === 'HEAD' ? undefined : body); };
@@ -42,11 +61,17 @@ export function startServer({ port, finish, pageUrl = new URL('../lost-signal.ht
       const mine = LOCAL.test(req.headers.host ?? '') && !req.headers['x-forwarded-for'] && nearby();
       return mine ? send(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify({ origin: `http://${mine}:${server.address().port}` })) : send(404, { 'content-type': 'text/plain' }, 'Not found');
     }
+    const sendFile = (file, headers) => {
+      const small = /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), body = small ? file.zipped : file.body;
+      send(200, { ...headers, 'content-length': body.length, ...(small && { 'content-encoding': 'gzip' }) }, body);
+    };
+    const asset = path.startsWith('/assets/') && web?.assets.get(path.slice('/assets/'.length));   // the name as sent: never a disk path
+    if (asset) return sendFile(asset, { 'content-type': asset.type, vary: 'accept-encoding', 'cache-control': 'public, max-age=31536000, immutable' });   // a new build, a new name
     if (path !== '/' && path !== '/lost-signal.html') return send(404, { 'content-type': 'text/plain' }, 'Not found');
+    const page = path === '/' ? front : offline, { etag } = page;
     const headers = { etag, vary: 'accept-encoding', 'cache-control': 'no-cache' };                      // keep a copy, but ask if it is still current
     if (req.headers['if-none-match']?.includes(etag)) return send(304, headers);
-    const small = /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), body = small ? zipped : page;
-    send(200, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-length': body.length, ...(small && { 'content-encoding': 'gzip' }) }, body);
+    sendFile(page, { ...headers, 'content-type': 'text/html; charset=utf-8' });
   };
 
   const rooms = makeRooms({ now: () => performance.now() / 1000, random: () => randomInt(2 ** 32) / 2 ** 32, finish, countdown });

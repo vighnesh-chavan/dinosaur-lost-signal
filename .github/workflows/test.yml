@@ -1,0 +1,33 @@
+# On every push and pull request: the rules, rooms and network tests, a build, and the built game opened and played in a real browser.
+# Frame rates are not measured here: these machines have no graphics card. For that, run sh test/fps.sh on a real one.
+name: test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22        # as on Coditas Lab
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Play the built game in Chrome
+        run: sh test/browser.sh
+        env:
+          CHROME: google-chrome
+          SOFT: 1
+          W: 320
+          H: 180
+          LIMIT: 600

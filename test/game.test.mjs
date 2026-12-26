@@ -23,15 +23,12 @@ function run(G, secs, input = () => NONE, until = () => false) {
 const types = ev => ev.map(e => e.type);
 const hazard = it => KINDS[it.kind].act !== 'take';
 
-test('speed eases from 13 to 34, then gains 2 per completed loop up to 40', () => {
+test('speed starts at 13 and never stops rising, without jumps', () => {
   assert.equal(speedAt(0), 13);
-  assert.equal(speedAt(2500), 34);
-  for (let d = 0; d < 2500; d += 100) assert.ok(speedAt(d + 100) > speedAt(d));
-  for (const [loop, v] of [[1, 36], [2, 38], [3, 40]]) {
-    assert.equal(speedAt(loop * LOOP_LEN - .01), v - 2);
-    assert.equal(speedAt(loop * LOOP_LEN), v);
-  }
-  assert.equal(speedAt(1e6), 40);
+  for (let d = 0; d < 100000; d += 10) { const more = speedAt(d + 10) - speedAt(d); assert.ok(more > 0 && more < .2, `${more} at ${d}`); }
+  for (const [d, v] of [[2000, 33], [LOOP_LEN, 39], [10000, 50], [20000, 62]]) assert.ok(Math.abs(speedAt(d) - v) < 1, `${speedAt(d)} at ${d}`);
+  assert.ok(speedAt(LOOP_LEN) - speedAt(LOOP_LEN - 1000) > 2.5, 'still clearly rising at the end of a race');
+  assert.ok(speedAt(50000) * 1.3 * DT < 1.1, 'far out and boosting, one step is still shorter than the thinnest hazard');
 });
 
 // ---- time rifts
@@ -237,12 +234,12 @@ test('hearts add a life up to five; a spare one pays 250 points', () => {
   assert.equal(G.lives, 5); assert.ok(Math.abs(G.score - G.dist - 250) < 1);
 });
 
-test('hearts lie on the road every 600 to 1100 m, never as bait or on top of something', () => {
+test('hearts lie on the road every 600 to 1200 m, never as bait or on top of something', () => {
   for (let seed = 1; seed <= 60; seed++) {
     const c = makeCourse(seed); c.extend(14000);
     const l = c.items.filter(i => i.kind === 'life');
     assert.ok(l[0].s >= 350 && l[0].s <= 900, `first heart ${l[0].s}`);
-    for (let i = 1; i < l.length; i++) assert.ok(l[i].s - l[i - 1].s >= 600 && l[i].s - l[i - 1].s <= 1100, `seed ${seed} gap ${l[i].s - l[i - 1].s}`);
+    for (let i = 1; i < l.length; i++) assert.ok(l[i].s - l[i - 1].s >= 600 && l[i].s - l[i - 1].s <= 1200, `seed ${seed} gap ${l[i].s - l[i - 1].s}`);
     for (const p of l) for (const h of c.items) {
       if (h === p) continue;
       const shares = KINDS[h.kind].wide || h.lane === p.lane;
@@ -285,13 +282,13 @@ test('course content: start distances, pickups, every kind, unique ids', () => {
     }
     assert.equal(ids.size, c.items.length);
     const p = c.items.filter(i => ['magnet', 'shield', 'boost'].includes(i.kind)).map(i => i.s).sort((a, b) => a - b);
-    for (let i = 1; i < p.length; i++) assert.ok(p[i] - p[i - 1] >= 250 && p[i] - p[i - 1] <= 400, `pickup gap ${p[i] - p[i - 1]}`);
+    for (let i = 1; i < p.length; i++) assert.ok(p[i] - p[i - 1] >= 250 && p[i] - p[i - 1] <= 440, `pickup gap ${p[i] - p[i - 1]}`);
     assert.ok(p.length >= 34);
   }
   assert.deepEqual([...seen].sort(), Object.keys(KINDS).filter(k => k !== 'dash').sort(), 'lightning bolts are for races');
 });
 
-test('every row is survivable at 34 to 40 m/s, from every lane you can be in', () => {
+test('every row is survivable at 34 to 54 m/s, from every lane you can be in', () => {
   let rowsChecked = 0;
   for (let seed = 1; seed <= 12; seed++) {
     const c = makeCourse(seed); c.extend(14100);
@@ -343,6 +340,14 @@ test('autopilot runs 4000 m on 150 seeds (60 of them on to 14000 m) without cras
     assert.ok(max < 160, `items ${max}`);
   }
   for (const t of ['jump', 'land', 'duck', 'lane', 'egg', 'power', 'milestone', 'era']) assert.ok(tally[t] > 0, t);
+});
+
+test('far out it is fast but still fair: the autopilot runs to 40 km, at over 75 m/s', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const G = newGame(seed * 104729);
+    while (G.alive && G.dist < 40000) { step(G, autopilot(G), DT); for (const e of G.events) assert.ok(!['bump', 'shieldbreak', 'lifelost'].includes(e.type), `seed ${seed} ${e.type} at ${G.dist}`); G.events.length = 0; }
+    assert.ok(G.speed > 75);
+  }
 });
 
 test('autopilot does not change the game', () => {

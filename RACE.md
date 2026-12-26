@@ -40,7 +40,7 @@ New pose modes: `dash` (the species' own tail boost) and `cheer`.
 `newGame(seed, { race: true })` gives `G.race = { finish, meter 0..1, dash (seconds left), down (seconds left), slow 0..1, gap, done (null | sim time) }`.
 - The word for the race boost is **dash** in code ("Boost" on screen). `boost` in code is solo's double score; it does not exist in races.
 - Eggs fill the meter, `dash` pickups fill 40 % of it. Full: `input.dash` starts 3 s of extra speed. A hit ends it.
-- Eggs without a crash raise speed a little; being far behind raises speed a little; a hit slows you for a moment.
+- Eggs without a crash raise speed a little; being far behind raises speed a little; losing a life means a limp, a quarter slower, for nearly 3 s (`G.hurt`, wire mode `hurt`); an attack slows you for a moment.
 - No lives left: `down` counts 3 s, then you are back with 3 lives and the road ahead cleared. `alive` stays true in races.
 - Pickups are each player's own; runners pass through each other.
 - **Attack** (F): `input.attack` starts a `RACE.attack` s move, then `RACE.cool` s wait. It lands on the closest runner within `RACE.reach` m along and `RACE.side` m across

@@ -1,8 +1,8 @@
-// Solo play must stay exactly as it was before races were added: same courses, same running, same scores.
+// Solo play must not change by accident: same courses, same running, same scores. After a change on purpose, put the new fingerprint below.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { makeCourse } from '../src/course.js';
+import { makeCourse, speedAt } from '../src/course.js';
 import { DT, newGame, step, autopilot } from '../src/physics.js';
 
 export function fingerprint() {
@@ -20,7 +20,7 @@ export function fingerprint() {
   }
   return h.digest('hex');
 }
-test('solo courses and runs are unchanged', () => assert.equal(fingerprint(), '9796af7165f3454dff492f3303b432518ed11778689a3afe5ef3500e9718c985'));
+test('solo courses and runs are unchanged', () => assert.equal(fingerprint(), '0e7203347ff57522cbbd93d060dde26297aed17f9fe53eaf84d0e14c8599a479'));
 
 test('the solo tail boost: needs a full bar, is faster, smashes through hazards, and leaves a moment of peace', () => {
   const NONE = { left: false, right: false, jump: false, duck: false, duckHeld: false }, G = newGame(3), ev = [];
@@ -32,4 +32,6 @@ test('the solo tail boost: needs a full bar, is faster, smashes through hazards,
   run(.02, { ...NONE, dash: true }); run(2); assert.ok(G.speed > v * 1.25); assert.ok(ev.includes('smash')); assert.equal(G.lives, 3);
   run(1.1); assert.ok(ev.includes('dashend')); assert.ok(G.grace > 0); run(2);
   G.course.items = [put(G.dist + 10)]; run(1.5); assert.equal(G.lives, 2, 'without a boost it hurts as before');
+  assert.ok(G.speed < speedAt(G.dist) * .8, 'and slows down a little'); run(5); assert.equal(G.limp, 0); assert.ok(Math.abs(G.speed - speedAt(G.dist)) < .01, 'then the old speed again');
+  G.course.items = [put(G.dist + 10)]; G.tail.meter = 1; run(.02, { ...NONE, dash: true }); run(1); assert.equal(G.limp, 0, 'smashing through does not');
 });

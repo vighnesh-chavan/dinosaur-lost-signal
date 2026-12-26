@@ -51,6 +51,13 @@ test('a hit ends the boost, slows you, and costs a life', () => {
   assert.equal(G.lives, LIVES - 1); assert.equal(G.race.dash, 0); assert.equal(has(ev, 'lifelost'), 1);
   const v = G.speed; run(G, .4); assert.ok(G.speed < v * .75);
 });
+test('a lost life means limping for a few seconds, then the old speed; a shield or an attack does not', () => {
+  const G = scene([item('boulder', 0, 30)]); run(G, 3, undefined, g => g.lives < LIVES); const free = d => speedAt(d);
+  run(G, 1.2); assert.ok(G.hurt > 0); assert.ok(G.speed < free(G.dist) * .8, 'slower while it hurts'); assert.ok(G.speed > free(G.dist) * .74, 'but not by much');
+  run(G, 2.6); assert.equal(G.hurt, 0); assert.ok(G.speed > free(G.dist) * .97, 'back to speed');
+  const S = scene([item('boulder', 0, 30)]); S.power.shield = 1; run(S, 5); assert.equal(S.lives, LIVES); assert.equal(S.limp, 0);
+  const A = scene([]); run(A, 1); struck(A, 'x'); run(A, .3); assert.equal(A.limp, 0);
+});
 test('out of lives: three seconds out, then back with full lives and a clear road, never game over', () => {
   const G = scene([item('boulder', 0, 14), item('boulder', 0, 40)], { lives: 1 });
   let ev = run(G, 3, undefined, g => g.race.down > 0); assert.equal(has(ev, 'downed'), 1); assert.ok(G.alive);

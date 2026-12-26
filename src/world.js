@@ -457,7 +457,7 @@ export function makeWorld(scene, renderer, eras /* [{ def, models: {name: Mesh} 
     return { def, group, far, keys, road, place, scroll, extra };
   }
   let grassOn = true;
-  const built = eras.map(makeEra);
+  const built = []; eras.forEach((e, i) => { if (e) built[i] = makeEra(e); });          // the others come later, through add()
 
   // ------------------------------------------------ per frame
   const now = { disc: new THREE.Vector3(), light: new THREE.Vector3() }, A = new THREE.Vector3(), B = new THREE.Vector3();
@@ -499,5 +499,7 @@ export function makeWorld(scene, renderer, eras /* [{ def, models: {name: Mesh} 
   /** once the camera stands: where the light in the air comes from, as seen */
   function air(camera) { airUniforms.airSun.value.copy(now.disc).transformDirection(camera.matrixWorldInverse); airUniforms.airGlow.value.copy(skyU.glow.value).multiplyScalar(1 - .7 * skyU.moon.value); }
   setEra(0); update(0, 0);
-  return { update, setEra, air, get wet() { return on.def.land.road.wet ?? 0; }, get puddles() { return on.def.land.road.puddles ?? 1; }, get rays() { return (1 - skyU.moon.value) * smooth(-.03, .06, now.disc.y); }, grass(on) { grassOn = on; }, disc: now.disc, sun, hemi, fog, skyU, solid, get count() { return built.length; }, setSeed(seed) { seed = Math.floor(seed) | 0; for (const E of built) E.place(seed); } };
+  return { update, setEra, air, get wet() { return on.def.land.road.wet ?? 0; }, get puddles() { return on.def.land.road.puddles ?? 1; }, get rays() { return (1 - skyU.moon.value) * smooth(-.03, .06, now.disc.y); }, grass(on) { grassOn = on; }, disc: now.disc, sun, hemi, fog, skyU, solid, get count() { return built.length; }, setSeed(seed) { seed = Math.floor(seed) | 0; for (const E of built) E.place(seed); },
+    /** builds one more era; takes 50 to 100 ms or more, so never during a run */
+    add(i, era) { built[i] = makeEra(era); } };
 }
