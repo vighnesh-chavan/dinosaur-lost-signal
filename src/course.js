@@ -33,6 +33,14 @@ export function speedAt(dist) {
   const u = Math.max(0, dist / 2500); return 13 + 21 * u * (2 - u);
 }
 
+/** How hard the course is, 0 to 1: .41 at 2.5 km, .69 after one loop, .96 after two. Speed alone would not make it harder, because
+    the road between rows is measured in seconds. So the seconds shrink too, fewer rows leave a lane free, and help gets rarer. */
+export const hardness = s => 1 - Math.exp(-((Math.max(0, s) / 3800) ** 1.5));
+/** seconds of road after a row at s: at least gap(s), plus up to spread(s) */
+const gap = s => 1.28 - .97 * hardness(s), spread = s => .34 - .26 * hardness(s);
+const BREATHER = .84;        // a pickup needs this much, so it is never bait
+const OFF_SLAB = .6;         // time to drop off a slab and act
+
 // Time rifts: nothing solid from RIFT_BEFORE metres ahead of one until RIFT_AFTER seconds past it,
 // nor in the last STRIKE_LEN of the strike era, while the missile falls.
 const RIFT_BEFORE = 14, RIFT_AFTER = 1.9;
@@ -70,6 +78,8 @@ const JUMPS = ['barrel', 'prickly'], WALLS = ['saguaro', 'boulder', 'wagon'], PO
 export function makeCourse(seed, { pace = 1, end = Infinity, race = false } = {}) {
   const rand = rng(seed), items = [], every = race ? .55 : 1;
   const pick = list => list[Math.floor(rand() * list.length)];
+  const rarer = s => (race ? 1 : 1 + .9 * hardness(s));       // races keep their help: nobody drops out of one
+  const plenty = s => (race ? 1 : 1 - .88 * hardness(s));      // share of the egg lines still there
   let turn = 0; const nextKind = () => (race ? RACE_POWERS[turn++ % RACE_POWERS.length] : pick(POWERS));     // races: boosters at a steady rate, not by luck
   const shuffled = () => { const l = [-1, 0, 1]; for (let i = 2; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
   let id = 1, cursor = 75, last = 60, nextPower = 190 + rand() * 90, nextLife = 400 + rand() * 150;
@@ -90,10 +100,10 @@ export function makeCourse(seed, { pace = 1, end = Infinity, race = false } = {}
   function slabRun(s) {
     const [a, b, c] = shuffled(), len = 26;
     add('slab', a, s, 0, len);
-    for (let i = 0; i < 8; i++) { const ds = 3 + i * 2.6; add('egg', a, s + ds, slabHeight({ len }, ds) + .8); }
+    if (rand() < plenty(s)) for (let i = 0; i < 8; i++) { const ds = 3 + i * 2.6; add('egg', a, s + ds, slabHeight({ len }, ds) + .8); }
     // Neighbours only ever hold things you can jump or duck, so nobody has to swerve into the slab's side.
     const roll = rand();
-    if (roll < .35) jumper(b, s + 14, rand() < .5);
+    if (roll < .35) jumper(b, s + 14, rand() < .5 * plenty(s));
     else if (roll < .55 && s > 300) ptero(b, s + 15);
     else if (roll < .72) add('slab', b, s, 0, len);
     if (rand() < .3) jumper(c, s + 19);
@@ -102,10 +112,10 @@ export function makeCourse(seed, { pace = 1, end = Infinity, race = false } = {}
 
   /** builds one row at s, with `room` metres before the next clear zone, and returns how far it stretches */
   function row(s, room) {
-    const [a, b, c] = shuffled(), roll = rand();
+    const [a, b, c] = shuffled(), roll = rand(), hard = hardness(s);
     if (s > 250 && roll < .13 && room >= SLAB_ROOM) return slabRun(s);
     if (s > 150 && roll < .26) {
-      if (rand() < .5) { add('log', 0, s); if (rand() < .5) eggArc(a, s); }
+      if (rand() < .5) { add('log', 0, s); if (rand() < .5 * plenty(s)) eggArc(a, s); }
       else add('ribs', 0, s, 0);
     } else if (s > 300 && roll < .40) {
       ptero(a, s);
@@ -114,14 +124,14 @@ export function makeCourse(seed, { pace = 1, end = Infinity, race = false } = {}
     } else if (roll < .60) {                         // two lanes walled off
       add(pick(WALLS), a, s); add(pick(WALLS), b, s);
       const third = rand();
-      if (third < .3) jumper(c, s, true);
-    } else if (roll < .76 && s > 120) {              // all three busy, one can be jumped
-      jumper(a, s, rand() < .4); add(pick(WALLS), b, s);
+      if (third < .2 + .5 * hard) jumper(c, s, rand() < plenty(s));
+    } else if (roll < .72 + .22 * hard && s > 120) {              // all three busy, one can be jumped
+      jumper(a, s, rand() < .4 * plenty(s)); add(pick(WALLS), b, s);
       if (s > 300 && rand() < .5) ptero(c, s); else add(pick(rand() < .5 ? JUMPS : WALLS), c, s);
     } else {                                         // one thing, plus an egg line beside it
-      if (rand() < .55) jumper(a, s, rand() < .65);
+      if (rand() < .55) jumper(a, s, rand() < .65 * plenty(s));
       else add(pick(WALLS), a, s);
-      if (rand() < .5) eggLine(b, s - 4, 5);
+      if (rand() < .5 * plenty(s)) eggLine(b, s - 4, 5);
     }
     return 0;
   }
@@ -134,7 +144,7 @@ export function makeCourse(seed, { pace = 1, end = Infinity, race = false } = {}
     if (due <= hi - .45 * v) {                       // never bait right in front of the next row
       power = { lane: pick([-1, 0, 1]), s: due };
       add(nextKind(), power.lane, due, .9);
-      nextPower = due + (255 + rand() * 60) * every;
+      nextPower = due + (255 + rand() * 60) * every * rarer(due);
     }
     const egg = (lane, s) => { if (!power || power.lane !== lane || Math.abs(power.s - s) > 3) add('egg', lane, s, .8); };
     if (strike) {                                    // short lines weaving across the road under the falling missile
@@ -160,16 +170,17 @@ export function makeCourse(seed, { pace = 1, end = Infinity, race = false } = {}
       const at = (last + s) / 2;                 // mid-gap: never bait right in front of a wall
       if (at >= nextPower) {
         add(nextKind(), pick([-1, 0, 1]), at, .9);
-        nextPower = at + (255 + rand() * 60) * every;
+        nextPower = at + (255 + rand() * 60) * every * rarer(at);
       } else if (at >= nextLife) {
         add('life', pick([-1, 0, 1]), at, .9);
-        nextLife = at + 620 + rand() * 180;
-      } else if (rand() < (race ? .75 : .3) && to - from > 9) eggLine(pick([-1, 0, 1]), from, Math.min(race ? 9 : 6, Math.floor((to - from) / 2.2)));
+        nextLife = at + (620 + rand() * 180) * rarer(s) ** 1.5;
+      } else if (rand() < (race ? .75 : .3 * plenty(s)) && to - from > 9) eggLine(pick([-1, 0, 1]), from, Math.min(race ? 9 : 6, Math.floor((to - from) / 2.2)));
       const len = row(s, zone.lo - s);
       last = s + len;
       // gaps are measured in seconds: room to cross two lanes, jump, and recover
-      const hard = Math.min(1, s / 2500);
-      cursor = last + speedAt(last) * pace * (1.3 - .25 * hard + rand() * .35);
+      const v = speedAt(last) * pace; let t = Math.max(gap(s), len ? OFF_SLAB : 0) + rand() * spread(s);
+      if (last + t * v / 2 >= Math.min(nextPower, nextLife)) t = Math.max(t, BREATHER);
+      cursor = last + v * t;
     }
   }
 

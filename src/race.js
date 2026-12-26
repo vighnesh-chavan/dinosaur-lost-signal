@@ -1,6 +1,7 @@
 // Race rules on top of the solo simulation: tail boosts ("dash"), streaks, catching up, being knocked out for a moment.
 // Pure numbers. Speeds are factors on the solo speed; together they never pass TOP, which the race course is spaced for.
 import { LOOP_LEN } from './timeline.js';
+import { hardness } from './course.js';
 // a race is one full loop through time: the last rift, back to the dinosaurs, is the finish line
 export const RACE = { finish: LOOP_LEN, dash: 3, down: 3, top: 1.36,
   attack: .55, cool: 2.2, safe: 2.5, reach: 3.4, side: 3.0 };     // reach: metres ahead or behind, side: metres across
@@ -27,7 +28,7 @@ export function factor(G) {
 
 export function charge(G, kind) {
   const r = G.race ?? G.tail, was = r.meter;
-  r.meter = Math.min(1, r.meter + (kind === 'egg' ? PER_EGG : PER_PICKUP));
+  r.meter = Math.min(1, r.meter + (kind === 'egg' ? PER_EGG : PER_PICKUP) * (G.race ? 1 : 1 - .5 * hardness(G.dist)));      // solo: the bar fills more slowly further on, or boosts would carry anybody through
   if (r.meter > .999) r.meter = 1;
   if (was < 1 && r.meter === 1) say(G, 'dashready');
 }

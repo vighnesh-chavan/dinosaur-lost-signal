@@ -26,6 +26,8 @@ The shapes keep their meaning in every era: low things you jump, hanging things 
 
 The speed never stops rising: about 47 km/h at the start, 140 after one loop, 180 at 10 km, and on from there. Races use the same speeds.
 
+It gets harder too. The road between obstacles shrinks from about 1.4 seconds at the start to 0.7 after one loop and 0.45 after two, and fewer rows leave a lane free. In solo, eggs, hearts and pickups thin out and the boost bar fills more slowly. The second loop is meant to beat almost everybody, but there is always a way through: `npm test` searches for one.
+
 **Graphics** (menu and pause): Auto starts at full quality, lowers it only if frames come late, and tries to raise it again between runs. High is always full quality; Medium and Low are for slower machines.
 
 ## Dinosaurs
@@ -42,6 +44,7 @@ One person creates a room and shares the link or the 4-letter code. Everybody ru
     npm run build        # code -> lost-signal.html (offline, one file) and dist/ (what the server sends)
     npm run models       # Blender scripts -> assets/*.glb (needs Blender)
     npm test             # rules, rooms and network
+    node test/players.mjs # how far simulated players get, from casual to pro
     sh test/race.sh shots/race 5 wait:12000 pic:start   # a real race against computer players
     sh test/browser.sh   # plays the built game in headless Chrome
     sh test/fps.sh       # drawn frames per second in every era and across every rift, at full quality

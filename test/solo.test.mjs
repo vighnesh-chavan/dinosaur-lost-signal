@@ -20,7 +20,7 @@ export function fingerprint() {
   }
   return h.digest('hex');
 }
-test('solo courses and runs are unchanged', () => assert.equal(fingerprint(), '0e7203347ff57522cbbd93d060dde26297aed17f9fe53eaf84d0e14c8599a479'));
+test('solo courses and runs are unchanged', () => assert.equal(fingerprint(), '2a717947faf502015942d4a241dc5fef118d8e3443cd0c8212547e1ad5409564'));
 
 test('the solo tail boost: needs a full bar, is faster, smashes through hazards, and leaves a moment of peace', () => {
   const NONE = { left: false, right: false, jump: false, duck: false, duckHeld: false }, G = newGame(3), ev = [];
