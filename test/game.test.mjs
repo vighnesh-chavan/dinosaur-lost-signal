@@ -26,8 +26,8 @@ const hazard = it => KINDS[it.kind].act !== 'take';
 test('speed starts at 13 and never stops rising, without jumps', () => {
   assert.equal(speedAt(0), 13);
   for (let d = 0; d < 100000; d += 10) { const more = speedAt(d + 10) - speedAt(d); assert.ok(more > 0 && more < .2, `${more} at ${d}`); }
-  for (const [d, v] of [[2000, 33], [LOOP_LEN, 39], [10000, 50], [20000, 62]]) assert.ok(Math.abs(speedAt(d) - v) < 1, `${speedAt(d)} at ${d}`);
-  assert.ok(speedAt(LOOP_LEN) - speedAt(LOOP_LEN - 1000) > 2.5, 'still clearly rising at the end of a race');
+  for (const [d, v] of [[2000, 26.5], [LOOP_LEN, 29.4], [2 * LOOP_LEN, 34.2], [20000, 44.5]]) assert.ok(Math.abs(speedAt(d) - v) < 1, `${speedAt(d)} at ${d}`);
+  assert.ok(speedAt(LOOP_LEN) - speedAt(LOOP_LEN - 1000) > 1, 'still clearly rising at the end of a race');
   assert.ok(speedAt(50000) * 1.3 * DT < 1.1, 'far out and boosting, one step is still shorter than the thinnest hazard');
 });
 

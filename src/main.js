@@ -71,7 +71,7 @@ const eye = makeEye(camera, CALM), auras = makeAuras(hero), rivals = makeRivals(
 const objects = makeObjects(scene, eraNodes), lamp = new THREE.PointLight('#ffbe7a', 0, 22, 1.4); lamp.position.set(0, 3, -3.5); hero.add(lamp);
 
 // ---------------------------------------------------------------- game state
-let G = newGame(1), mode = 'menu', modeT = 0, clock = 0, acc = 0, prev = { dist: 0, x: 0, y: 0 }, shake = 0, hit = 0, slow = 1, stride = 0, pose = { mode: 'idle', t: 0 }, blink = 0;
+let G = newGame(1), mode = 'menu', modeT = 0, clock = 0, acc = 0, prev = { dist: 0, x: 0, y: 0 }, shake = 0, hit = 0, slow = 1, stride = 0, pose = { mode: 'idle', t: 0 }, blink = 0, rush = 0;
 const input = makeInput(canvas, act => {
   if (act === 'mute') return on.mute();
   if (act === 'pause') return mode === 'play' ? on.pause() : mode === 'pause' ? on.resume() : undefined;
@@ -173,7 +173,7 @@ function finish() {
   const score = Math.floor(G.score), isBest = score > save.best; save.best = Math.max(save.best, score); store();
   setMode('over'); ui.over({ score, best: save.best, eggs: G.eggs, dist: Math.floor(G.dist), isBest, cause: G.crash, line: ERAS[eraNow.index].crash?.[G.crash], era: eraNow.id, eraName: ERAS[eraNow.index].name, year: yearAt(eraNow), loop: eraNow.loop, secs: G.t, top: tally.top, boosts: tally.boosts, smashed: tally.smashed }); ui.show('over'); audio.setMusic('menu', .15);
 }
-const START = +(query.get('from') ?? 0), white = new THREE.Color('#fff'), tint = new THREE.Color();
+const START = Math.max(0, Number(query.get('from')) || 0), white = new THREE.Color('#fff'), tint = new THREE.Color();
 // what the score card counts: boosts, hits landed, hits taken, knockouts, hazards smashed, top speed (km/h)
 let tally = {}; const newTally = () => { tally = { boosts: 0, landed: 0, taken: 0, outs: 0, smashed: 0, top: 0 }; }; newTally();
 const myCard = () => [G.eggs, tally.boosts, tally.landed, tally.taken, tally.outs, Math.round(tally.top)];
@@ -259,7 +259,8 @@ function frame(dt) {
 
   shake = Math.max(0, shake - dt * 2.2); hit = Math.max(0, hit - dt * 1.4);
   const fast = eye.update(dt, { G, mode, x, y, lean, shake, clock, modeT, standing: STANDING.has(mode) }); if (eye.zoomed) dust.resize(canvas.height, camera.fov);
-  picture.set(mode === 'play' && G.alive && !CALM ? .02 + fast * .06 : 0, hit); camera.updateMatrixWorld(); world.air(camera); picture.scene(world.wet, world.puddles, sunrays.copy(world.skyU.glow.value).multiplyScalar(.42), world.rays, world.fog.color, world.skyU.mid.value); picture.render();
+  rush += ((mode === 'play' && G.alive && !CALM && tail().dash > 0 ? .035 : 0) - rush) * ease(6, dt); picture.set(rush < .001 ? 0 : rush, hit);      // a little blur at the rim during a boost only: running stays sharp at any speed
+  camera.updateMatrixWorld(); world.air(camera); picture.scene(world.wet, world.puddles, sunrays.copy(world.skyU.glow.value).multiplyScalar(.42), world.rays, world.fog.color, world.skyU.mid.value); picture.render();
 
   if (race) audio.setMusic('run', clamp((G.speed - 13) / 30, 0, 1));
   else if (mode === 'play') { ui.hud({ tail: G.tail, score: Math.floor(G.score), best: save.best, eggs: G.eggs, mult: G.mult, power: G.power, lives: G.lives, speed: G.speed, year: yearAt(E), era: ERAS[E.index].name, eraId: E.id, loop: E.loop }); audio.setMusic(G.alive ? 'run' : 'off', fast); }

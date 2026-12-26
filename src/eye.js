@@ -22,7 +22,7 @@ export function makeEye(camera, calm) {
       eye.lerp(wantEye, ease(rate, dt)); aim.lerp(wantAim, ease(rate, dt)); camera.position.copy(eye);
       if (!calm) { const s = shake * shake * .35; camera.position.x += Math.sin(clock * 71) * s; camera.position.y += Math.sin(clock * 93) * s; }
       camera.lookAt(aim); if (!calm && G.alive && mode === 'play') camera.rotateZ(-lean * .035);
-      const fov = (camera.aspect < 1 ? 66 : 58) + (mode === 'play' && G.alive ? fast * 15 : 0);
+      const fov = (camera.aspect < 1 ? 66 : 58) + (mode === 'play' && G.alive ? fast * 5 : 0);
       if (this.zoomed = Math.abs(fov - camera.fov) > .02) { camera.fov += (fov - camera.fov) * ease(3, dt); camera.updateProjectionMatrix(); }
       return fast;
     },

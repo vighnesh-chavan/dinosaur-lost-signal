@@ -25,19 +25,19 @@ export const KINDS = {
 
 export const JUMP_V = 4 * 2.3 / .65, GRAVITY = 8 * 2.3 / (.65 * .65);
 
-/** Never stops rising. A quick start from 13 to 33 m/s over the first 2 km, then 3 m/s more per km, easing off very slowly:
-    39 after one loop (where a race ends), 50 at 10 km, 62 at 20 km. */
-const GAIN = .003, SPREAD = 25, TURN = 2500 * (1 - GAIN * 2500 / 42), CRUISE = 13 + 21 * (TURN / 2500) * (2 - TURN / 2500);      // TURN: where the start has slowed to GAIN
+/** Never stops rising, but stays slow enough to see the world: from 13 to 27 m/s over the first 2 km, then 1.4 m/s more per km, easing
+    off very slowly: 29 after one loop (where a race ends), 34 after two, 45 at 20 km. What makes it hard is hardness(), not this. */
+const GAIN = .0014, SPREAD = 25, START = 13, RISE = 14, TURN = 2500 * (1 - GAIN * 2500 / (2 * RISE)), CRUISE = START + RISE * (TURN / 2500) * (2 - TURN / 2500);      // TURN: where the start has slowed to GAIN
 export function speedAt(dist) {
   if (dist >= TURN) return CRUISE + SPREAD * Math.log1p((dist - TURN) * GAIN / SPREAD);
-  const u = Math.max(0, dist / 2500); return 13 + 21 * u * (2 - u);
+  const u = Math.max(0, dist / 2500); return START + RISE * u * (2 - u);
 }
 
 /** How hard the course is, 0 to 1: .41 at 2.5 km, .69 after one loop, .96 after two. Speed alone would not make it harder, because
     the road between rows is measured in seconds. So the seconds shrink too, fewer rows leave a lane free, and help gets rarer. */
 export const hardness = s => 1 - Math.exp(-((Math.max(0, s) / 3800) ** 1.5));
 /** seconds of road after a row at s: at least gap(s), plus up to spread(s) */
-const gap = s => 1.28 - .97 * hardness(s), spread = s => .34 - .26 * hardness(s);
+const gap = s => 1.32 - .95 * hardness(s), spread = s => .34 - .26 * hardness(s);
 const BREATHER = .84;        // a pickup needs this much, so it is never bait
 const OFF_SLAB = .6;         // time to drop off a slab and act
 

@@ -24,9 +24,9 @@ dinosaurs -> ancient -> medieval -> frontier desert -> modern city -> far future
 
 The shapes keep their meaning in every era: low things you jump, hanging things you duck, tall things you steer round, ramps you run up for the eggs on top. You start with 3 lives. A hit costs one, leaves you untouchable for 2 seconds and limping, a quarter slower, for nearly 3 (a boost shakes it off); red hearts on the road add one, up to 5 (after that they pay 250 points). Clipping a ledge twice within 5 seconds counts as a hit. Your best score is kept in the browser.
 
-The speed never stops rising: about 47 km/h at the start, 140 after one loop, 180 at 10 km, and on from there. Races use the same speeds.
+The speed never stops rising: about 47 km/h at the start, 105 after one loop, 125 after two, and on from there. The picture stays sharp at any speed; only a boost blurs its rim a little. Races use the same speeds.
 
-It gets harder too. The road between obstacles shrinks from about 1.4 seconds at the start to 0.7 after one loop and 0.45 after two, and fewer rows leave a lane free. In solo, eggs, hearts and pickups thin out and the boost bar fills more slowly. The second loop is meant to beat almost everybody, but there is always a way through: `npm test` searches for one.
+It gets harder too. The road between obstacles shrinks from about 1.4 seconds at the start to 0.75 after one loop and 0.5 after two, and fewer rows leave a lane free. In solo, eggs, hearts and pickups thin out and the boost bar fills more slowly. The second loop is meant to beat almost everybody, but there is always a way through: `npm test` searches for one.
 
 **Graphics** (menu and pause): Auto starts at full quality, lowers it only if frames come late, and tries to raise it again between runs. High is always full quality; Medium and Low are for slower machines.
 

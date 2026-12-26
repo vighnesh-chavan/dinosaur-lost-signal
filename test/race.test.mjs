@@ -29,7 +29,7 @@ test('a race is one full loop through time; solo is endless', () => {
 test('every course can be run clean, at a normal pace and flat out the whole way', () => {
   for (const flat of [false, true]) for (let seed = 1; seed <= 60; seed++) {
     const G = newGame(seed * 7919, { race: true });
-    for (let k = 0; k < 200 / DT && G.race.done === null; k++) {
+    for (let k = 0; k < 260 / DT && G.race.done === null; k++) {
       const i = autopilot(G); if (flat) { G.race.dash = 1; G.combo = 99; G.race.gap = 999; }
       step(G, i, DT); assert.ok(!G.events.some(e => ['lifelost', 'downed'].includes(e.type)), `seed ${seed} flat ${flat} at ${G.dist}`); G.events.length = 0;
       assert.ok(G.speed <= speedAt(G.dist) * RACE.top + 1e-9);
