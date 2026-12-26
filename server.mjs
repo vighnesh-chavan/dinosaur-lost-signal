@@ -1,4 +1,4 @@
-// Serves the built game, and nothing else in this repo, on Coditas Lab, and runs the race rooms on /ws.
+// Serves the built game, and nothing else in this repo, and runs the race rooms on /ws.
 import { startServer } from './server/app.mjs';
 import { RACE } from './src/race.js';
 

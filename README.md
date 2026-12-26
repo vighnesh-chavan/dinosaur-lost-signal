@@ -56,4 +56,12 @@ Every push runs the tests, a build and the built game in Chrome on GitHub (`.git
 - Open `lost-signal.html?auto=1` to watch it play itself; `?from=2400` starts at that distance (2400 is the modern city, 3000 the far future).
 - `classic/`: the first version, desert only.
 
+## Put it online
+
+The game runs on Cloudflare's free plan: it serves `dist/`, and `cloudflare/worker.mjs` runs the race rooms. Every push to `main` tests, builds, deploys and then checks the live game (`.github/workflows/deploy.yml`); **Actions > deploy > Run workflow** does the same by hand. It needs two repository secrets, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (a token made from the "Edit Cloudflare Workers" template). A deploy may cut off races in progress.
+
+    npm run build && npm ci --prefix cloudflare
+    cd cloudflare && npx wrangler dev                  # the Cloudflare version on this machine
+    node test/cloudflare.mjs http://localhost:8787     # from the main folder: is it healthy?
+
 Uses three.js (MIT licence).

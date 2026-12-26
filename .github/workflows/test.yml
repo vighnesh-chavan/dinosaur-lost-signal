@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22        # as on Coditas Lab
+          node-version: 22        # the version the server runs on
           cache: npm
       - run: npm ci
       - run: npm test

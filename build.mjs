@@ -29,6 +29,16 @@ if (!args.length) {
     assetNames: 'assets/[name]-[hash]', publicPath: '/', metafile: true });
   const files = Object.entries(web.metafile.outputs), script = files.find(([, o]) => o.entryPoint)[0];
   writeFileSync('dist/index.html', fill(styled, '<script type="module">/*JS*/</script>', `<script type="module" src="/assets/${basename(script)}"></script>`));
+  // read by Cloudflare only. It does not compress .glb files, but does compress this type; the game never looks at the type
+  writeFileSync('dist/_headers', `/*
+  X-Content-Type-Options: nosniff
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.glb
+  ! Content-Type
+  Content-Type: application/wasm
+`);
   const size = names => {
     const raw = names.map(n => readFileSync(n)), kb = list => Math.round(list.reduce((sum, b) => sum + b.length, 0) / 1024) + ' KB';
     return `${kb(raw)}, ${kb(raw.map(b => gzipSync(b)))} gzipped`;
