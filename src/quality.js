@@ -13,10 +13,12 @@ function stepsFor(lite, max) {
   return [{ lens: true, grass: true, ratio: max }, { lens: false, grass: true, ratio: max }, ...ratios.map(ratio => ({ lens: false, grass: false, ratio }))];
 }
 
-/** apply({ lens, grass, ratio }) runs once here, then only when the step changes. */
-export function makeQuality({ lite, max, choice, apply }) {
+/** apply({ lens, grass, ratio }) runs once here, then only when the step changes.
+    probe(answer), optional: finds out how far apart the browser's frames are with nothing drawn, and calls answer(seconds). Browsers
+    hold every page to 30 a second on a low battery; a plainer picture would not be any faster then, so it stays as it is. */
+export function makeQuality({ lite, max, choice, apply, probe }) {
   const steps = stepsFor(lite, max), last = steps.length - 1, block = [];
-  let chosen, step = -1, settled, skip, good, wait, trials, survived, fresh;      // fresh: the latest step up is still holding
+  let chosen, step = -1, settled, skip, good, wait, trials, survived, fresh, asking = 0, limit = 0;      // fresh: the latest step up is still holding; limit: seconds per frame the browser allows, when that is what is slow
 
   function go(to) {
     if (to === step) return;
@@ -30,13 +32,17 @@ export function makeQuality({ lite, max, choice, apply }) {
   }
   function set(any) {
     chosen = choiceOf(any);
-    settled = 0; good = 0; wait = WAIT; trials = 0; survived = 0; fresh = false; block.length = 0;
+    settled = 0; good = 0; wait = WAIT; trials = 0; survived = 0; fresh = false; block.length = 0; asking = 0; limit = 0;
     go(chosen === 'auto' ? 0 : fixed(chosen));
     skip = 0;                                        // the settling frames cover this change
   }
+  function lower() {
+    if (trials) { trials--; survived = 0; fresh = false; wait = Math.min(MAX_WAIT, wait * 2); }     // a step up that did not hold
+    go(step + 1);
+  }
   // called for every drawn frame
   function frame(gap) {
-    if (chosen !== 'auto' || !(gap < .2) || ++settled <= SETTLE) return;
+    if (chosen !== 'auto' || asking || !(gap < .2) || ++settled <= SETTLE) return;
     if (skip > 0) { skip--; return; }
     block.push(gap);
     if (block.length < BLOCK) return;
@@ -44,9 +50,10 @@ export function makeQuality({ lite, max, choice, apply }) {
     const mid = block.sort(byValue)[BLOCK >> 1]; block.length = 0;
     if (mid > SLOW) {
       good = 0;
-      if (step === last) return;
-      if (trials) { trials--; survived = 0; fresh = false; wait = Math.min(MAX_WAIT, wait * 2); }     // a step up that did not hold
-      go(step + 1);
+      if (step === last || mid < limit * 1.15) return;
+      if (!probe || limit) { lower(); return; }
+      const mine = asking = {};
+      probe(idle => { if (asking !== mine) return; asking = 0; skip = SKIP; if (idle > SLOW) limit = idle; if (!(mid < limit * 1.15)) lower(); });
     } else if (mid <= GOOD) {
       good += secs;
       if (trials && (survived += secs) >= PROVEN) { trials = 0; if (fresh) wait = WAIT; }          // only the latest step up may clear the backoff
@@ -55,6 +62,7 @@ export function makeQuality({ lite, max, choice, apply }) {
   // Only between runs, so the picture never changes for the better mid-run. Frame times sit at 16.7 ms however idle the
   // machine is, so they cannot show spare power: a trial one step up is the only way to find out.
   function between() {
+    limit = 0;                                       // the charger may be in by now: ask again
     if (chosen !== 'auto' || step === 0 || good < wait) return;
     good = 0; survived = 0; trials++; fresh = true;
     go(step - 1);

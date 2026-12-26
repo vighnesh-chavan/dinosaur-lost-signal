@@ -164,3 +164,15 @@ test('set() applies only real changes, and auto starts again from the best with 
   q.set('auto'); settle(q); slow(q); goodFor(q, 20); q.between();
   assert.equal(q.step, 0, 'the wait is 20 s again');
 });
+
+test('a browser that only allows 30 frames a second never costs quality; a machine that is slow itself still does', () => {
+  let asked = 0; const CAP = 1 / 30, at = idle => rig({ probe: answer => { asked++; answer(idle); } });
+  const capped = at(CAP); run(capped.q, CAP, 5000); assert.equal(capped.q.step, 0); assert.equal(asked, 1, 'asks once, not over and over');
+  capped.q.between(); run(capped.q, CAP, 500); assert.equal(asked, 2, 'and again after a run'); assert.equal(capped.q.step, 0);
+  run(capped.q, 1 / 15, 200); assert.ok(capped.q.step > 0, 'slower than the browser allows: that is the machine');
+  const busy = at(FAST); run(busy.q, CAP, 5000); assert.equal(busy.q.step, busy.q.steps.length - 1);
+});
+test('an answer that comes after the choice changed is ignored', () => {
+  let late; const { q } = rig({ probe: answer => { late = answer; } }); settle(q); run(q, SLOW, 500); assert.equal(q.step, 0, 'waits for the answer');
+  q.set('high'); late(FAST); assert.equal(q.step, 0);
+});

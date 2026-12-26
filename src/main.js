@@ -272,14 +272,19 @@ function resize() {
   const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); picture.resize(w, h, ratio);
   camera.aspect = w / h; camera.updateProjectionMatrix(); dust.resize(canvas.height, camera.fov);
 }
-let look;
-const quality = makeQuality({ lite: LITE, max: ratio, choice: save.quality, apply(q) { look = q; picture.quality(q.lens); world.grass(q.grass); if (q.ratio !== ratio) { ratio = q.ratio; resize(); } } });
+let look, probing = null;
+const quality = makeQuality({ probe(answer) { probing = { answer, n: 0, at: 0, idle: 1 }; }, lite: LITE, max: ratio, choice: save.quality, apply(q) { look = q; picture.quality(q.lens); world.grass(q.grass); if (q.ratio !== ratio) { ratio = q.ratio; resize(); } } });
 addEventListener('resize', resize); resize();
 document.addEventListener('visibilitychange', () => { if (document.hidden) on.pause(); });
 
 let last = performance.now(); const frames = { count: 0, gaps: new Float32Array(8192) };       // ms between drawn frames, for test/fps.sh
 function tick(now) {
-  requestAnimationFrame(tick); if (now - last < 9.3) return;      // an even 60 on 120 Hz screens, rather than a mix of 120 and 60; every frame up to 100 Hz
+  requestAnimationFrame(tick);
+  if (probing) {                                   // three frames without drawing, once, to see how fast the browser itself is
+    const p = probing; if (p.n++) p.idle = Math.min(p.idle, (now - p.at) / 1000); p.at = now;
+    if (p.n < 3) return; probing = null; p.answer(p.idle);
+  }
+  if (now - last < 9.3) return;      // an even 60 on 120 Hz screens, rather than a mix of 120 and 60; every frame up to 100 Hz
   const gap = (now - last) / 1000; last = now; frames.gaps[frames.count++ % 8192] = gap * 1000; frame(Math.min(gap, .05));
   if (loaded) quality.frame(gap);
 }
