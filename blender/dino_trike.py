@@ -3,6 +3,7 @@
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rig
 from rig import *
+import dino_common as common
 from mathutils import Matrix, Euler, Quaternion
 from mathutils.kdtree import KDTree
 
@@ -20,8 +21,8 @@ def set_bones(tail, arm_out=0.0):
         rig.BONES[i] = (n, h, t, p); rig.BONE[n] = rig.BONES[i]
 
 
-def weights(o, rad, arm_out=0.0, jaw_drop=0.0):
-    """rig.weights with this body's radii, arm limits that follow the moved arms, and the jaw line lowered by jaw_drop"""
+def weights(o, rad, S, arm_out=0.0):
+    """rig.weights with this body's radii, arm limits that follow the moved arms, and the jaw under the mouth line of S"""
     me = o.data; n = len(me.vertices)
     P = np.array([v.co for v in me.vertices]); x, y, z = P.T
     D = np.empty((n, len(NAMES)))
@@ -55,7 +56,7 @@ def weights(o, rad, arm_out=0.0, jaw_drop=0.0):
     hd = smooth(1.30, 1.40, z) * smooth(-.56, -.66, y)
     hd = np.maximum(hd, smooth(1.22, 1.30, z) * smooth(-.66, -.76, y))
     W *= (1 - hd)[:, None]; W[:, NAMES.index('head')] += hd
-    j = smooth(1.385 - jaw_drop, 1.345 - jaw_drop, z) * smooth(-.60, -.73, y) * smooth(1.17 - jaw_drop, 1.22 - jaw_drop, z)
+    j = common.jaw_share(S, y, z)
     W *= (1 - j)[:, None]; W[:, NAMES.index('jaw')] += j
     for side, sx in (('L', 1), ('R', -1)):
         for b, t in (('toes', smooth(-.06, -.13, y) * smooth(.20, .12, z)),
@@ -82,12 +83,12 @@ def legs_and_arms(f, fat=1.0, arm_out=0.0, toes=True):
         f.ball((.253 * x + a, -.615, .82), (.066, .068, .058), .02)
 
 
-def belly_of(P, N):
+def belly_of(P, N, S):
     """pale front: chest, tummy and chin. Nothing on the outer tail, so it never reads as a ring from behind."""
     x, y, z = P.T; nx, ny, nz = N.T
     front = smooth(.22, .62, -.55 * ny - .83 * nz)
     trunk = front * smooth(.29, .18, np.abs(x)) * smooth(.56, .68, z) * smooth(1.40, 1.30, z + .25 * smooth(-.6, -.8, y)) * smooth(.34, .14, y)
-    jaw = smooth(1.385, 1.355, z) * smooth(-.56, -.68, y) * smooth(1.17, 1.23, z)
+    jaw = common.pale_chin(S, y, z)
     return np.clip(np.maximum(trunk, jaw), 0, 1)
 
 
@@ -151,14 +152,7 @@ class Gear:
             lid = [c + inward * (a * .78 * q) + u * (b * 1.27 - .020 * q * q + .024 * q) + n * (.028 - .012 * q * q) for q in np.linspace(-1, 1, 8)]
             g.add(tube('lid', lid, [(.004 + .008 * math.sin(math.pi * i / 7),) * 2 for i in range(8)], lid_col, 5), 'head')
 
-    def smile(g, ctrl):
-        """ctrl: (y, z, sideness) from the chin to the cheek"""
-        for sx in (1, -1):
-            pts = []
-            for y, z, side in ctrl:
-                dd = Vector((sx * side, -(1 - side), 0)).normalized()
-                pts.append(g.inner((0, min(y + .10 * (1 - side), y + .1), z), dd, .002) if side < 1 else g.inner((0, y, z), (sx, 0, 0), .002))
-            g.add(tube('smile', pts, [.006] + [.009] * (len(pts) - 2) + [.006], hexc('#2a1a33'), 5), 'head')
+    def mouth(g, S, tip, tongue): g.S = S; common.Gear.mouth(g, tip, tongue=tongue, wide=.98)
 
     def nails(g, col, arm_out=0.0, size=1.0):
         for sx, side in ((1, 'L'), (-1, 'R')):
@@ -227,7 +221,7 @@ def assemble(sid, body, g, colours, pics):
     for name, ang, off in (('game duck', DUCK, (0, .06, -.43)), ('neck only', dict(neck=.86, head=-.86), (0, 0, -.43))):
         pose(r, ang, off); P = evaluated([body, gear]); print('DUCK %s top %.3f' % (name, P[:, 2].max()))
     pose(r, {})
-    for o, lim in ((body, 14000), (gear, 7000)):
+    for o, lim in ((body, 14000), (gear, 7300)):
         t = sum(len(p.vertices) - 2 for p in o.data.polygons); assert t < lim, (o.name, t)
     check(sid, marks)
     if pics: pictures(sid, r, body, gear, colours)
@@ -308,6 +302,10 @@ TAIL_R = (.285, .23, .17, .11, .04)
 RADII = dict(rig.RAD, hips=.34, chest=.32, neck=.23, head=.25, tail1=.24, tail2=.19, tail3=.13, tail4=.08, thigh=.18, shin=.10, foot=.07, arm=.08)
 
 
+# the line between the jaws (y, z), the corner of the mouth, and where the chin ends: see dino_common.cut_mouth
+MOUTH = dict(mouth=[(-1.20, 1.342), (-.90, 1.340), (-.83, 1.340), (-.75, 1.352), (-.70, 1.372), (-.64, 1.415)], corner=-.67, chin=1.17)
+
+
 def body_field():
     f = Field((-.56, -1.12, -.03), (.56, 1.22, 1.78), .019)
     f.ball((0, -.05, .90), (.345, .37, .32), .01)                       # barrel belly
@@ -323,12 +321,13 @@ def body_field():
         f.ball((.18 * x, -.66, 1.39), (.12, .13, .10), .06)             # cheek
         f.ball((.145 * x, -.73, 1.625), (.11, .10, .07), .05)           # brow
     legs_and_arms(f, 1.12, ARM_OUT)
+    common.cut_mouth(f, MOUTH)
     return f
 
 
 def body_mask(P, N):
     x, y, z = P.T; nx, ny, nz = N.T
-    belly = belly_of(P, N)
+    belly = belly_of(P, N, MOUTH)
     spine = np.interp(y, [-.4, -.2, .1, .37, .63, .88, 1.11], [1.36, 1.28, 1.17, 1.06, 1.0, .98, .97])
     s = y + .4 * np.abs(x) - .1 * (z - spine)
     stripe = 0
@@ -429,7 +428,7 @@ def horns_and_beak(g):
              [(.150, .095), (.120, .082), (.078, .060), (.040, .034), (.003, .003)], bk, 12, lambda i: (0, -1, 1))     # one 'up', or it twists
     paint(o, lambda P, N: mix(bk, bk2, smooth(-1.0, -1.07, P[:, 1])))
     g.add(o, 'head')
-    o = tube('beakL', [(0, -.85, 1.31), (0, -.915, 1.308), (0, -.965, 1.315), (0, -.99, 1.335)], [(.098, .052), (.072, .042), (.040, .026), (.003, .003)], bk, 10)
+    o = tube('beakL', [(0, -.85, 1.248), (0, -.93, 1.250), (0, -.985, 1.270), (0, -1.012, 1.306)], [(.112, .064), (.092, .058), (.052, .036), (.003, .003)], bk, 10)
     paint(o, lambda P, N: mix(bk, bk2, smooth(-.95, -1.01, P[:, 1])))
     g.add(o, 'jaw')
 
@@ -480,10 +479,10 @@ def build():
     set_bones(TAIL, ARM_OUT)
     body = body_field().mesh('body', (1, 1, 1), 8800)
     paint(body, body_mask)
-    bw = weights(body, RADII, ARM_OUT, .04); set_weights(body, bw)
+    bw = weights(body, RADII, MOUTH, ARM_OUT); set_weights(body, bw)
     g = Gear(body, bw)
     g.eyes((0, -.66, 1.495), (.70, -.69, .15), (.084, .097, .058), hexc('#8a4fc4'), hexc(STRIPE_C))
-    g.smile([(-.90, 1.325, .6), (-.83, 1.325, 1), (-.75, 1.34, 1), (-.70, 1.365, 1), (-.675, 1.40, 1)])
+    g.mouth(MOUTH, -1.00, -.88)
     g.nails(hexc('#fff0cc'), ARM_OUT, 1.05)
     horns_and_beak(g)
     frill_top = frill(g)

@@ -11,6 +11,9 @@ RADII = dict(rig.RAD, hips=.33, chest=.30, neck=.17, head=.19, tail1=.23, tail2=
              thigh=.175, shin=.095, foot=.068, arm=.078)
 
 
+MOUTH = dict(mouth=[(-1.20, 1.366), (-.87, 1.360), (-.80, 1.363), (-.73, 1.380), (-.66, 1.42)], corner=-.69, chin=1.235)
+
+
 def body_field():
     f = Field((-.54, -1.08, -.03), (.54, 1.60, 1.78), .018)
     f.ball((0, -.04, .91), (.33, .36, .31), .01)                        # round belly
@@ -26,12 +29,13 @@ def body_field():
         f.ball((.12 * x, -.68, 1.41), (.095, .11, .085), .05)
         f.ball((.11 * x, -.72, 1.61), (.085, .085, .05), .04)
     legs_and_arms(f, 1.05, ARM_OUT)
+    common.cut_mouth(f, MOUTH)
     return f
 
 
 def body_mask(P, N):
     x, y, z = P.T; nx, ny, nz = N.T
-    belly = belly_of(P, N)
+    belly = belly_of(P, N, MOUTH)
     # tail rings on the upper half, soft spots on the flanks and leg bands
     stripe = 0
     for c, w in ((.62, .05), (.86, .045), (1.09, .04), (1.30, .034)):
@@ -135,10 +139,10 @@ def build():
     set_bones(TAIL, ARM_OUT)
     body = body_field().mesh('body', (1, 1, 1), 8800)
     paint(body, body_mask)
-    bw = weights(body, RADII, ARM_OUT); set_weights(body, bw)
+    bw = weights(body, RADII, MOUTH, ARM_OUT); set_weights(body, bw)
     g = Gear(body, bw)
     g.eyes((0, -.66, 1.50), (.64, -.74, .16), (.076, .088, .052), hexc('#2f8f6a'), hexc(STRIPE_C))
-    g.smile([(-.975, 1.385, .0), (-.945, 1.375, .5), (-.87, 1.36, .85), (-.80, 1.362, 1), (-.73, 1.38, 1), (-.70, 1.41, 1)])
+    g.mouth(MOUTH, -.97, -.90)
     g.nails(hexc('#fff0cc'), ARM_OUT, .95)
     for x in (1, -1):
         q = g.inner((.02 * x, -.86, 1.47), (.45 * x, -.8, .3))

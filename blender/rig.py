@@ -41,7 +41,8 @@ def seg_dist(P, a, b):
     return np.linalg.norm(P - a - t[:, None] * ab, axis=-1)
 
 
-def weights(o):
+def weights(o, jaw_share):
+    """jaw_share(y, z): how much of the skin there follows the jaw"""
     me = o.data; n = len(me.vertices)
     P = np.array([v.co for v in me.vertices]); x, y, z = P.T
     D = np.empty((n, len(NAMES)))
@@ -77,7 +78,7 @@ def weights(o):
     hd = smooth(1.30, 1.40, z) * smooth(-.56, -.66, y)
     hd = np.maximum(hd, smooth(1.22, 1.30, z) * smooth(-.66, -.76, y))
     W *= (1 - hd)[:, None]; W[:, NAMES.index('head')] += hd
-    j = smooth(1.385, 1.345, z) * smooth(-.60, -.73, y) * smooth(1.17, 1.22, z)
+    j = jaw_share(y, z)
     W *= (1 - j)[:, None]; W[:, NAMES.index('jaw')] += j
     for side, sx in (('L', 1), ('R', -1)):
         for b, t in (('toes', smooth(-.06, -.13, y) * smooth(.20, .12, z)),

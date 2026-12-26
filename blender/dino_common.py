@@ -58,6 +58,16 @@ def cut_mouth(f, S, half=.019):
     f.cut(d, .008)
 
 
+def jaw_share(S, y, z):
+    """How much of the skin follows the jaw: below the mouth line, in front of its corner."""
+    return smooth(.006, -.012, z - mouth_z(S, y)) * smooth(S['corner'] + .06, S['corner'] - .05, y) * smooth(S['chin'] - .04, S['chin'] + .01, z)
+
+
+def pale_chin(S, y, z, nz=-1):
+    """without nz the lip is pale too, up to the slot"""
+    return smooth(.012, -.02, z - mouth_z(S, y)) * smooth(S['corner'] + .04, S['corner'] - .08, y) * smooth(S['chin'] - .05, S['chin'], z) * smooth(.3, -.2, nz)
+
+
 # ---------------------------------------------------------------- weights
 def weights(o, S):
     bones, rad = S['bones'], S['rad']
@@ -90,10 +100,10 @@ def weights(o, S):
         W = .4 * W + .6 * A / np.maximum(deg, 1)
     W *= M > 0
     W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
-    # the head is one rigid piece; below the mouth line, in front of the corner, belongs to the jaw
+    # the head is one rigid piece; what lies under the mouth line belongs to the jaw
     hd = S['head_region'](x, y, z)
     W *= (1 - hd)[:, None]; W[:, names.index('head')] += hd
-    j = smooth(.006, -.012, z - mouth_z(S, y)) * smooth(S['corner'] + .06, S['corner'] - .05, y) * smooth(S['chin'] - .04, S['chin'] + .01, z)
+    j = jaw_share(S, y, z)
     W *= (1 - j)[:, None]; W[:, names.index('jaw')] += j
     for side, sx in (('L', 1), ('R', -1)):
         t = smooth(-.06, -.13, y) * smooth(.20, .12, z) * (x * sx > .08)
@@ -111,7 +121,7 @@ def mask(S, P, N):
     trunk = front * smooth(S['bellyw'] + .08, S['bellyw'] - .02, np.abs(x)) * smooth(.58, .68, z) * smooth(1.40, 1.28, z + .25 * smooth(-.6, -.8, y)) * smooth(.40, .20, y)
     # under the tail only close to the body: further out it would read as a ring from behind
     tail = smooth(.25, .65, -nz) * smooth(.12, .3, y) * smooth(.72, .42, y)
-    chin = smooth(.012, -.02, z - mouth_z(S, y)) * smooth(S['corner'] + .04, S['corner'] - .08, y) * smooth(S['chin'] - .05, S['chin'], z) * smooth(.3, -.2, nz)
+    chin = pale_chin(S, y, z, nz)
     belly = np.clip(np.maximum(np.maximum(trunk, tail), chin), 0, 1)
     spine = S['spine'](y)
     s = y + .45 * np.abs(x) - .12 * (z - spine)
@@ -180,8 +190,9 @@ class Gear:
             s.marks['mark_eye' + ('L' if sx > 0 else 'R')] = (c.copy(), np.linalg.norm(axes, axis=1))
 
     # ---- inside of the mouth: dark floor and roof, tongue, little teeth
-    def mouth(s, tip, teeth=(), tongue=True, inset=.80, size=1.0):
-        """teeth: list of (y, length, 'up'|'low'). tip: foremost y of the mouth."""
+    def mouth(s, tip, teeth=(), tongue=True, inset=.80, size=1.0, wide=.9):
+        """teeth: list of (y, length, 'up'|'low'). tip: foremost y of the mouth. tongue: False, True, or the foremost y of a
+        shorter lower jaw. wide: how much of the jaw's width the floor and roof cover."""
         S = s.S; dark, roof = hexc('#4a1426'), hexc('#8a2c3c')
         ys = np.linspace(tip, S['corner'] - .01, 12)
 
@@ -192,7 +203,7 @@ class Gear:
         def surface(x, y, up):
             z = float(mouth_z(S, y))
             h = s.tree.ray_cast(Vector((x, y, z)), Vector((0, 0, 1 if up else -1)), .1)[0]
-            return Vector((x, y, h.z + (-.004 if up else .004))) if h is not None else Vector((x, y, z + (.019 if up else -.019)))
+            return Vector((x, y, h.z + (-.010 if up else .007))) if h is not None else Vector((x, y, z + (.019 if up else -.019)))
         for up, bone, col in ((False, 'jaw', dark), (True, 'head', roof)):
             v, f = [], []
             # only as far forward as this jaw really goes, so nothing sticks out past the lip
@@ -202,7 +213,7 @@ class Gear:
             ys = np.linspace(front, S['corner'] - .01, 12)
             for y in ys:
                 z = float(mouth_z(S, y)) + (.04 if up else -.04)
-                w = max(width(float(y), z), .012) * .9
+                w = max(width(float(y), z), .012) * wide
                 v += [surface(float(w * t), float(y), up) for t in np.linspace(-1, 1, 7)]
             for i in range(len(ys) - 1):
                 for j in range(6):
@@ -212,9 +223,23 @@ class Gear:
             if (sum(p.normal.z for p in o.data.polygons) > 0) == up:
                 o.data.flip_normals(); o.data.update()
             s.add(o, bone)
+        # the back of the throat: hangs from the roof, stands on the floor, and stretches when the jaw drops
+        # Just before the wall where the slot really ends: near its corner it is too thin for the mesh and closes early.
+        y0 = S['corner'] - .10
+
+        def wall(x):
+            h = s.tree.ray_cast(Vector((x, y0, float(mouth_z(S, y0)))), Vector((0, 1, 0)), .16)[0]
+            return min(h.y if h is not None else S['corner'], S['corner'])
+        w = max(width(wall(0) + .01, float(mouth_z(S, wall(0))) - .03), .012) * .96
+        back = [(w * t, wall(w * t) - .008) for t in np.linspace(-1, 1, 7)]
+        rims = [Vector((x, y, float(mouth_z(S, y)) + dz)) for dz in (-.030, .030) for x, y in back]
+        o = make('throat', rims, [(j, j + 1, j + 8, j + 7) for j in range(6)], dark)
+        if sum(p.normal.y for p in o.data.polygons) > 0: o.data.flip_normals(); o.data.update()
+        s.add(o, 'head'); o.vertex_groups['head'].remove(range(7)); o.vertex_groups.new(name='jaw').add(range(7), 1, 'REPLACE')
         if tongue:
-            y = (tip + S['corner']) / 2 - .02; z = float(mouth_z(S, y)) - .018
-            L = (S['corner'] - tip) * .34
+            end = tip if tongue is True else tongue
+            y = (end + S['corner']) / 2 - .02; z = float(mouth_z(S, y)) - .018
+            L = (S['corner'] - end) * .34
             s.add(sphere('tongue', (0, y, z), np.diag((width(y, z - .02) * .55, L, .018)), hexc('#e8677a'), 12, 7), 'jaw')
         ivory = hexc('#fff6e0')
         for y, ln, jaw in teeth:

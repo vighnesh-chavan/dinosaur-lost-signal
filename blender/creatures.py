@@ -1,7 +1,9 @@
 """Pip (skinned, mask-coloured) and the ptero.  blender -b ... --python blender/creatures.py [-- pip|ptero]
 With an argument only that creature is built and previewed; the GLB is written only when both are built."""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from types import SimpleNamespace
 from rig import *
+import dino_common as common
 from mathutils import Matrix, Euler
 from mathutils.kdtree import KDTree
 
@@ -9,6 +11,10 @@ ONLY = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 os.makedirs(os.path.join(ROOT, 'shots', 'creatures'), exist_ok=True)
 # ---------------------------------------------------------------- body
 TAIL = [((0, .08, .87), .26), ((0, .45, .86), .20), ((0, .80, .90), .137), ((0, 1.12, .98), .083), ((0, 1.43, 1.085), .022)]
+
+
+# the line between the jaws (y, z), the corner of the mouth, and where the chin ends: see dino_common.cut_mouth
+MOUTH = dict(mouth=[(-1.20, 1.354), (-.95, 1.350), (-.87, 1.350), (-.79, 1.357), (-.72, 1.374), (-.64, 1.42)], corner=-.675, chin=1.20)
 
 
 def body_field():
@@ -40,6 +46,7 @@ def body_field():
         f.limb((.215 * x, -.36, 1.03), (.30 * x, -.43, .88), .09, .062, .022)
         f.limb((.30 * x, -.43, .88), (.255 * x, -.59, .825), .062, .052, .015)
         f.ball((.253 * x, -.615, .82), (.062, .065, .055), .02)
+    common.cut_mouth(f, MOUTH)
     return f
 
 
@@ -49,7 +56,7 @@ def body_mask(P, N):
     front = smooth(.22, .62, -.55 * ny - .83 * nz)                      # faces forward / down
     trunk = front * smooth(.25, .15, np.abs(x)) * smooth(.60, .70, z) * smooth(1.40, 1.30, z + .25 * smooth(-.6, -.8, y)) * smooth(.45, .25, y)
     tail = smooth(.02, .45, -nz) * smooth(.15, .4, y)
-    jaw = smooth(1.385, 1.355, z) * smooth(-.56, -.68, y) * smooth(1.18, 1.24, z)
+    jaw = common.pale_chin(MOUTH, y, z)
     belly = np.clip(np.maximum(np.maximum(trunk, tail), jaw), 0, 1)
     # saddle stripes: wavy bands across the back and down the tail, pointed towards the flanks
     spine = np.interp(y, [-1.0, -.6, -.48, -.3, -.05, .1, .45, .8, 1.12, 1.45], [1.52, 1.52, 1.34, 1.10, .93, .89, .86, .90, .98, 1.085])
@@ -118,13 +125,6 @@ def gear(body, bw):
         inward = r if r.x * sx < 0 else -r                      # towards the snout
         lid = [c + inward * (.075 * q) + u * (.142 - .020 * q * q + .024 * q) + n * (.030 - .012 * q * q) for q in np.linspace(-1, 1, 8)]
         add(tube('lid', lid, [(.004 + .008 * math.sin(math.pi * i / 7),) * 2 for i in range(8)], hexc('#2c2430'), 5), 'head')
-        # ---- friendly smile: a thin line that curls up into the cheek
-        ctrl = [(-.995, 1.352, 0), (-.95, 1.350, .5), (-.87, 1.350, .8), (-.79, 1.357, 1), (-.72, 1.372, 1), (-.675, 1.40, 1), (-.655, 1.43, 1)]
-        pts = []
-        for y, z, side in ctrl:
-            dd = Vector((sx * side, -(1 - side), 0)).normalized()
-            pts.append(inner((0, min(y + .10 * (1 - side), y + .1), z), dd, .002) if side < 1 else inner((0, y, z), (sx, 0, 0), .002))
-        add(tube('smile', pts, [.006, .008, .009, .009, .009, .009, .006], hexc('#3a1f2c'), 5), 'head')
         # nostril
         q = inner((.02 * sx, -.90, 1.49), (.38 * sx, -.85, .42))
         add(sphere('nostril', q, np.diag((.017, .014, .012)), ink, 8, 6), 'head')
@@ -140,11 +140,13 @@ def gear(body, bw):
             add(tube('fclaw', [a, a + Vector((.008 * t, -.04, -.008)), a + Vector((.012 * t, -.058, -.038))], [.017, .011, .002], claw, 4),
                 'hand' + ('L' if sx > 0 else 'R'))
 
+    common.Gear.mouth(SimpleNamespace(S=MOUTH, tree=tree, add=add), -1.06, teeth=[(y, l, 'up') for y, l in ((-1.00, .024), (-.93, .020), (-.86, .022))], size=.8, tongue=-.93, wide=.98)
+
     # ---- spikes: forehead to tail tip, warm orange with pale points
     sp_lo, sp_hi = hexc('#e4572e'), hexc('#ffc457')
     def spike(y, hgt, ln):
         def top(yy):
-            if yy < -.45: z0 = 1.3
+            if yy < -.45: z0 = 1.48                    # above the mouth, or the ray stops in it
             else: z0 = float(np.interp(yy, [-.45, -.3, -.05, .1, .45, .8, 1.12, 1.45], [1.3, 1.08, .92, .89, .86, .90, .98, 1.085]))
             return inner((0, yy, z0), (0, 0, 1))
         p = top(y); a, b = top(y - .025), top(y + .025)
@@ -244,7 +246,7 @@ def set_col(o, c): o.data.color_attributes['Col'].data.foreach_set('color', c)
 def build_pip():
     body = body_field().mesh('pip', (1, 1, 1), 8400)
     paint(body, body_mask)
-    bw = weights(body); set_weights(body, bw)
+    bw = weights(body, lambda y, z: common.jaw_share(MOUTH, y, z)); set_weights(body, bw)
     g = gear(body, bw)
     # body keeps its mask (shade only in B), gear gets ordinary shading; both occlude each other
     keep = get_col(g); ao([body, g], dist=.32, strength=.75, ground=False, only_blue=True); set_col(g, keep)
