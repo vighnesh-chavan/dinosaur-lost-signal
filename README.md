@@ -2,6 +2,10 @@
 
 A 3D dinosaur runner through time. Play solo for as long as you last, or race 2 to 6 friends live.
 
+![Lost Signal gameplay: a race through the eras, with attacks, tail boosts and time rifts](docs/gameplay.gif)
+
+**Play it:** https://dinosaur-lost-signal.coditas.net
+
 Solo: double-click `lost-signal.html`. One file, no server, works offline.
 Races need the server: `node server.mjs`, then open http://localhost:3000 (or the deployed address) and choose **Race friends**.
 
@@ -10,7 +14,7 @@ Races need the server: `node server.mjs`, then open http://localhost:3000 (or th
 | change lane | ← → or A D | swipe sideways |
 | jump | ↑, W or Space | tap or swipe up |
 | duck, or drop fast in the air | ↓ or S | swipe down |
-| boost (races) | Shift or E, when the bar is full | round button |
+| tail boost | Shift or E, when the bar is full | round button |
 | attack (races) | F | round button |
 | pause / mute | P or Esc / M | buttons |
 
